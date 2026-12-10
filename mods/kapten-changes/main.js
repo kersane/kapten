@@ -1,0 +1,231 @@
+// Source control in the sidebar, as VS Code's: what the repository of the focused pane's folder
+// has changed, in "Staged Changes" and "Changes" (untracked files with them, marked U). A click on
+// a file shows its diff in the tab's `kapten-diff` pane, beside the terminals (as the Git panel's
+// list does); on hover a row can open the file in the editor, and stage or unstage it. The
+// heading stages or unstages everything, reads again, and folds the section (section.js).
+//
+// The folder is the one Files shows: the focused pane's, held while a mod pane (the editor, the
+// diff) has the focus, the shell's while a program runs in front of it, and where a Claude agent
+// works now when it reported a folder (`herdr.cwd`). Reads `git status` every few seconds while
+// the window is active, and right after each of its own changes.
+import { View, div, svg, image } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { spaces, panes, terminals, agents, focused, exec, theme, settings, run, setShared, layout, checking, window as app } from "herdr";
+import { fileIcon } from "./icons.js";
+import { sectionOf, foldTitle, isFolded } from "./section.js";
+
+const MOD = "kapten-changes", HEAD = 32, EVERY = 3000, FOLDED_EVERY = 15000, MOST = 500;
+const ICON = (name) => `mods/${MOD}/${name}.svg`;
+
+// ---- which folder (as Files picks it; see kapten-files's location())
+const held = new Map(), steady = new Map();
+function workFolder(address) {
+  if (!address || !agents().some(a => a.address === address)) return null;
+  return terminals().find(t => t.address === address)?.labels?.["herdr.cwd"] || null;
+}
+function paneFolder(pane) {
+  if (!pane?.cwd) return null;
+  if (pane.program?.shell || !steady.has(pane.pane)) steady.set(pane.pane, pane.cwd);
+  return steady.get(pane.pane);
+}
+function terminalFolder(space, tab) {
+  const all = panes().filter(p => p.terminal && p.cwd), tabs = new Set((space?.tabs ?? []).map(t => t.id));
+  return (all.find(p => p.tab === tab) ?? all.find(p => tabs.has(p.tab)))?.cwd ?? null;
+}
+function location() {
+  const space = spaces().find(s => s.active), f = focused();
+  const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
+  if (pane?.mod && held.has(pane.tab)) { const h = held.get(pane.tab); return { ...h.at, cwd: workFolder(h.terminal) || h.at.cwd }; }
+  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
+  const terminal = pane?.terminal ?? f?.terminal ?? null;
+  const at = { cwd: paneFolder(pane) || f?.cwd || terminalFolder(space, pane?.tab ?? f?.tab) || space?.folder || null, on };
+  if (pane && !pane.mod) held.set(pane.tab, { at, terminal });
+  return { ...at, cwd: workFolder(terminal) || at.cwd };
+}
+
+// The window-wide editor block (kapten), if the layout has one: files open there.
+function editorDock() {
+  const find = (n, up) => (n?.content?.mod === "kapten-editor" && n.content.props?.global ? (up ?? n.id) : (n?.children ?? []).reduce((id, c) => id ?? find(c, n?.id === "editor" ? n.id : up), null));
+  return find(layout());
+}
+
+// The window-wide Diff block (kapten), if the layout has one: diffs open there.
+function diffDock() {
+  const find = (n) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? n.id : (n?.children ?? []).reduce((id, c) => id ?? find(c), null));
+  return find(layout());
+}
+
+// `git status --porcelain=v1 -z` (no renames): each entry "XY path". X is the index's change,
+// Y the working tree's; "??" is untracked; U on either side (or AA, DD) is a conflict.
+function parse(out) {
+  const staged = [], changes = [];
+  for (const entry of out.split("\0")) {
+    if (entry.length < 4) continue;
+    const x = entry[0], y = entry[1], path = entry.slice(3);
+    if (x === "!") continue;
+    if (x === "?") { changes.push({ path, mark: "U" }); continue; }
+    if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) { changes.push({ path, mark: "!" }); continue; }
+    if (x !== " ") staged.push({ path, mark: x === "T" ? "M" : x });
+    if (y !== " ") changes.push({ path, mark: y === "T" ? "M" : y });
+  }
+  const byPath = (a, b) => a.path.localeCompare(b.path);
+  return { staged: staged.sort(byPath), changes: changes.sort(byPath) };
+}
+
+export default class Changes extends View {
+  init(_props, cx) {
+    this.key = null; this.root = null; this.on = null; this.cwd = null;
+    this.staged = []; this.changes = []; this.error = null; this.loaded = false;
+    this.closed = { staged: false, changes: false }; // the groups folded by hand
+    this.hovered = null; this.selected = null; this.busy = false; this.nextAt = 0;
+    if (checking()) return;
+    cx.timer.every(700, (cx) => this.tick(cx));
+    this.tick(cx);
+  }
+
+  section() { return sectionOf(c => c.mod === MOD); }
+
+  tick(cx) {
+    if (this.busy) return;
+    const at = location(), key = JSON.stringify(at), now = Date.now();
+    const moved = key !== this.key;
+    if (!moved && (app()?.active === false || now < this.nextAt)) return;
+    if (moved) {
+      this.key = key; this.cwd = at.cwd; this.on = at.on ?? null; this.root = null;
+      this.staged = []; this.changes = []; this.error = null; this.loaded = false; this.selected = null;
+      cx.notify();
+    }
+    this.load(cx);
+  }
+
+  load(cx) {
+    const key = this.key, cwd = this.cwd, on = this.on;
+    this.busy = true;
+    cx.spawn(async (cx) => {
+      try {
+        if (!cwd) { this.error = "No folder"; return; }
+        if (!this.root) {
+          const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
+          if (key !== this.key) return;
+          if (top.code !== 0) { this.error = "Not in a git repository"; this.loaded = true; return; }
+          this.root = top.stdout.trim();
+        }
+        const st = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
+          "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: this.root, on });
+        if (key !== this.key) return;
+        if (st.code !== 0) { this.error = st.stderr.trim() || "git status failed"; return; }
+        Object.assign(this, parse(st.stdout), { error: null, loaded: true });
+      } catch (e) {
+        if (key === this.key) this.error = String(e?.message ?? e);
+      } finally {
+        this.busy = false;
+        this.nextAt = Date.now() + (isFolded(this.section(), HEAD) ? FOLDED_EVERY : EVERY);
+        cx.notify();
+      }
+    });
+  }
+
+  // Runs git in the repository, then reads it again.
+  git(args, cx) {
+    if (!this.root) return;
+    const root = this.root, on = this.on;
+    cx.spawn(async (cx) => {
+      const r = await exec("git", args, { cwd: root, on }).catch(e => ({ code: 1, stderr: String(e) }));
+      if (r.code !== 0) this.error = r.stderr.trim() || `git ${args[0]} failed`;
+      this.nextAt = 0;
+      if (!this.busy) this.load(cx);
+    });
+  }
+
+  // The diff pane of the focused tab shows it: focused when there is one, else split beside.
+  diff(f, group) {
+    const at = focused(), tab = at?.tab;
+    if (!tab || !this.root) return;
+    this.selected = `${group}:${f.path}`;
+    const here = panes().filter(p => p.tab === tab), there = here.find(p => p.mod === "kapten-diff");
+    const beside = here.find(p => p.pane === at.pane && !p.mod) ?? here.find(p => p.terminal) ?? here[0];
+    if (!there && !beside) return;
+    setShared("kapten-diff.open", { tab, on: this.on, at: Date.now(), root: this.root, source: { kind: "work" }, path: f.path, group: group === "staged" ? "staged" : "unstaged" });
+    // The window's Diff block (kapten), when the layout has one; else the tab's diff pane.
+    const dock = diffDock();
+    if (dock) run("layout.show", { id: dock });
+    else if (there) run("pane.focus", { pane: there.pane });
+    else run("pane.split", { pane: beside.pane, direction: "right", mod: "kapten-diff", props: { tab } });
+  }
+
+  edit(f) {
+    const tab = focused()?.tab;
+    if (!tab || !this.root) return;
+    setShared("kapten-editor.open", { tab, path: `${this.root}/${f.path}`, on: this.on, at: Date.now() });
+    const dock = editorDock();
+    if (dock) run("layout.show", { id: dock });
+  }
+
+  button(t, id, icon, tip, act) {
+    return h_flex().id(id).size(22).flex_none().items_center().justify_center().rounded(5).cursor_pointer()
+      .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
+      .child(svg(ICON(icon)).size(14));
+  }
+
+  markColor(t, mark) {
+    return mark === "D" || mark === "!" ? t.ansi1 : mark === "M" ? t.ansi3 : t.ansi2;
+  }
+
+  row(t, f, group, dark) {
+    const id = `${group}:${f.path}`, over = this.hovered === id;
+    const slash = f.path.lastIndexOf("/"), name = f.path.slice(slash + 1), dir = slash > 0 ? f.path.slice(0, slash) : "";
+    return h_flex().id(`row-${id}`).h(24).flex_none().pl(22).pr(8).gap(6).items_center().rounded(5).cursor_pointer()
+      .when(this.selected === id, el => el.bg(t.selected))
+      .hover(s => s.bg(t.hover))
+      .tooltip(`${f.path} · ${{ M: "Modified", A: "Added", D: "Deleted", U: "Untracked", "!": "Conflict", R: "Renamed", C: "Copied" }[f.mark] ?? f.mark}`)
+      .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
+      .on_click((_e, cx) => { this.diff(f, group); cx.notify(); })
+      .child(image(fileIcon(name, null, dark)).size(15).flex_none())
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center()
+        .child(div().flex_none().max_w(160).truncate().text_color(f.mark === "D" ? t.muted : t.foreground).when(f.mark === "D", el => el.line_through()).child(name))
+        .when(Boolean(dir), el => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(dir))))
+      .when(over, el => el
+        .child(this.button(t, `open-${id}`, "file-text", "Open File", () => this.edit(f)))
+        .child(group === "staged"
+          ? this.button(t, `unstage-${id}`, "minus", "Unstage Changes", (cx) => this.git(["restore", "--staged", "--", f.path], cx))
+          : this.button(t, `stage-${id}`, "plus", "Stage Changes", (cx) => this.git(["add", "--", f.path], cx))))
+      .child(div().w(12).flex_none().text_size(11.5).font_medium().text_color(this.markColor(t, f.mark)).child(f.mark));
+  }
+
+  group(t, id, label, files, dark) {
+    if (!files.length) return [];
+    const closed = this.closed[id];
+    const head = h_flex().id(`group-${id}`).h(24).flex_none().px(6).gap(4).items_center().rounded(5).cursor_pointer()
+      .text_size(11.5).font_medium().text_color(t.muted).hover(s => s.bg(t.hover))
+      .on_click((_e, cx) => { this.closed[id] = !closed; cx.notify(); })
+      .child(svg(`mods/workspace-chrome/chevron-${closed ? "right" : "down"}.svg`).size(12).flex_none())
+      .child(div().flex_1().child(label))
+      .when(this.hovered === `group-${id}`, el => el.child(id === "staged"
+        ? this.button(t, "unstage-all", "minus", "Unstage All Changes", (cx) => this.git(["reset", "-q"], cx))
+        : this.button(t, "stage-all", "plus", "Stage All Changes", (cx) => this.git(["add", "-A"], cx))))
+      .on_hover((h, cx) => { if (h) this.hovered = `group-${id}`; else if (this.hovered === `group-${id}`) this.hovered = null; cx.notify(); })
+      .child(h_flex().h(16).min_w(16).px(4).rounded(8).bg(t.raised).text_size(10.5).text_color(t.muted).items_center().justify_center().child(String(files.length)));
+    return [head, ...(closed ? [] : files.slice(0, MOST).map(f => this.row(t, f, id, settings()?.dark !== false)))];
+  }
+
+  render() {
+    const t = theme(), dark = settings()?.dark !== false;
+    const node = this.section(), count = this.staged.length + this.changes.length;
+    const repo = this.root?.split("/").pop() ?? "";
+    const title = h_flex().gap(6).items_center().child(div().font_medium().text_color(t.foreground).child("Changes"))
+      .when(count > 0, el => el.child(div().text_color(t.dim).child(String(count))));
+    const empty = !this.loaded ? (this.error ?? (this.cwd ? "Reading…" : "No folder"))
+      : this.error ?? (count === 0 ? "No changes" : null);
+    return v_flex().size_full().min_h(0).text_size(12.5)
+      .child(h_flex().id("changes-head").h(HEAD).flex_none().pl(10).pr(8).gap(6).items_center().text_size(12.5).text_color(t.muted)
+        .child(foldTitle(t, node, HEAD, title, "fold-changes"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.dim).child(repo))
+        .child(this.button(t, "changes-refresh", "refresh", "Refresh", (cx) => { this.nextAt = 0; if (!this.busy) this.load(cx); })))
+      .child(v_flex().id("changes-list").flex_1().min_h(0).px(5).pb(6).overflow_y_scrollbar()
+        .when(Boolean(empty), el => el.child(div().px(10).py(4).text_size(12).text_color(t.dim).child(empty)))
+        .children(this.group(t, "staged", "Staged Changes", this.staged, dark))
+        .children(this.group(t, "changes", "Changes", this.changes, dark))
+        .when(count > MOST, el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${MOST} of each group`))));
+  }
+}

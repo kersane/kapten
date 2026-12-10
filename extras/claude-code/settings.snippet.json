@@ -1,0 +1,20 @@
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node ~/.claude/statusline/limits.mjs"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/herdr-plan-ready.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

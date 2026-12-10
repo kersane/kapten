@@ -1,0 +1,42 @@
+{
+  "place": "none",
+  "title": "Git Panel",
+  "palette": [
+    {
+      "title": "Git: Switch Branch",
+      "command": "kapten-git.branches",
+      "group": "Git",
+      "words": "checkout refs find"
+    },
+    {
+      "title": "Git: Fetch",
+      "command": "kapten-git.fetch",
+      "group": "Git",
+      "words": "remote"
+    },
+    {
+      "title": "Git: Pull",
+      "command": "kapten-git.pull",
+      "group": "Git",
+      "words": "remote fast-forward"
+    },
+    {
+      "title": "Git: Push",
+      "command": "kapten-git.push",
+      "group": "Git",
+      "words": "remote"
+    },
+    {
+      "title": "Git: Refresh",
+      "command": "kapten-git.refresh",
+      "group": "Git",
+      "words": "reload"
+    },
+    {
+      "title": "Git: Write Commit Message",
+      "command": "kapten-git.write",
+      "group": "Git",
+      "words": "generate ai commit message"
+    }
+  ]
+}

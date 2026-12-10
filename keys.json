@@ -1,0 +1,63 @@
+{
+  "layout:kapten": {
+    "alt-e": "kapten-tabs.toggle-editor",
+    "alt-g": "kapten-tabs.toggle-git",
+    "alt-shift-z": "kapten-files.undo",
+    "ctrl-p": "mod.open:kapten-go-to-file",
+    "alt-shift-u": "mod.open:kapten-usage"
+  },
+  "mod:kapten-editor": {
+    "ctrl-s": "kapten-editor.save",
+    "ctrl-w": "kapten-editor.close",
+    "ctrl-f": "kapten-editor.find",
+    "ctrl-h": "kapten-editor.replace",
+    "f3": "kapten-editor.find-next",
+    "shift-f3": "kapten-editor.find-prev",
+    "escape": "kapten-editor.escape",
+    "ctrl-shift-v": "kapten-editor.preview",
+    "ctrl-b": "kapten-editor.bold",
+    "ctrl-i": "kapten-editor.italic",
+    "ctrl-e": "kapten-editor.code",
+    "ctrl-k": "kapten-editor.link",
+    "ctrl-shift-x": "kapten-editor.strike",
+    "ctrl-shift-8": "kapten-editor.bullets",
+    "ctrl-shift-7": "kapten-editor.numbers",
+    "ctrl-shift-9": "kapten-editor.tasks",
+    "ctrl-/": "kapten-editor.comment",
+    "alt-up": "kapten-editor.line-up",
+    "alt-down": "kapten-editor.line-down",
+    "ctrl-shift-d": "kapten-editor.duplicate",
+    "ctrl-d": "kapten-editor.next-same",
+    "alt-f3": "kapten-editor.next-change",
+    "alt-shift-f3": "kapten-editor.prev-change",
+    "ctrl-\\": "kapten-editor.split-right",
+    "ctrl-shift-\\": "kapten-editor.other-side",
+    "ctrl-shift-f": "kapten-editor.search-project"
+  },
+  "mod:kapten-editor > Input": {
+    "ctrl-f": "kapten-editor.find",
+    "ctrl-shift-f": "kapten-editor.search-project",
+    "ctrl-w": "kapten-editor.close",
+    "ctrl-shift-v": "kapten-editor.preview",
+    "ctrl-\\": "kapten-editor.split-right",
+    "ctrl-shift-\\": "kapten-editor.other-side"
+  },
+  "mod:kapten-files": {
+    "alt-shift-c": "kapten-files.copy-path",
+    "alt-shift-r": "kapten-files.copy-relative-path"
+  },
+  "mod:kapten-search": {
+    "alt-up": "kapten-search.older",
+    "alt-down": "kapten-search.newer"
+  },
+  "mod:kapten-search > Input": {
+    "alt-shift-f": "kapten-search.toggle",
+    "down": "kapten-search.list",
+    "tab": "kapten-search.tab",
+    "shift-tab": "kapten-search.back-tab"
+  },
+  "mod:kapten-go-to-file > Input": {
+    "up": "kapten-go-to-file.up",
+    "down": "kapten-go-to-file.down"
+  }
+}

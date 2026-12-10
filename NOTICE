@@ -1,0 +1,45 @@
+Kapten
+Copyright 2026 kersane
+
+Kapten is a layout and mods for the Herdr app (https://herdr.dev), licensed under the Apache
+License, Version 2.0 (see LICENSE). It includes files derived from the works below. Changed
+files carry comments marked "kapten" where they were changed; the changes are listed here.
+
+Herdr (https://herdr.dev), Apache License 2.0:
+- layouts/kapten.json is a modified copy of Herdr's `main` layout (version 0.1.21): its sidebar
+  holds Spaces, Agents, Files and Changes sections that fold to their headings, with a usage
+  meter above them; one editor block and one diff block serve the whole window; and it adds
+  options for the editor preview's font, text size and width.
+- mods/kapten-side is a modified copy of Herdr's `sheet-side` mod (version 0.1.21). It adds the
+  agents' past sessions, archive and delete, the folder an agent works in now, plan review and
+  folding sections. Its alias.js is an unmodified copy of Herdr Power Tools' alias.js (below).
+
+Herdr Power Tools (https://github.com/stefanoginella/herdr-powertools, commit 25cb4bc),
+Copyright 2026 Stefano Ginella, Apache License 2.0. Its own NOTICE applies to these files too
+(Power Tools' file-explorer and tabs-names are themselves modified copies of Herdr's `files`
+and `sheet-tabs` mods). Each mod below is a renamed, modified copy of the Power Tools mod named:
+- mods/kapten-editor      <- file-editor: one editor for the whole window that hides when its
+                             last file closes; long lines don't wrap by default; preview font,
+                             size and width from the layout's options; comments for plan review.
+- mods/kapten-links       <- editor-links: opens files in kapten-editor.
+- mods/kapten-files       <- file-explorer: lives in the sidebar, follows the folder the focused
+                             agent works in, ignores a program's brief folder changes (a build),
+                             reads folders in parallel, folds to its heading.
+- mods/kapten-diff        <- git-diff: one diff block for the whole window instead of a pane per
+                             tab, with a close button.
+- mods/kapten-git         <- git-panel: opens diffs and files in the window's blocks, and
+                             ignores a program's brief folder changes.
+- mods/kapten-go-to-file  <- go-to-file: reads the window editor's file.
+- mods/kapten-search      <- project-search: opens results in the window editor.
+- mods/kapten-usage       <- agent-usage: unchanged apart from its name.
+- mods/kapten-tabs        <- tabs-names: its Editor button shows the window's editor block; no
+                             Files button (Files is in the sidebar).
+All of them are renamed (every reference to the other mods follows the new names).
+
+mods/kapten-changes is new. Its icons.js and icon-map.js are copied from Power Tools'
+file-explorer.
+
+Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme,
+version 5.40.0), MIT License: mods/kapten-files/icons/*.svg are unmodified copies of its icons
+and mods/kapten-files/icons/map.js is generated from its manifest. Its license is in
+mods/kapten-files/icons/LICENSE.
