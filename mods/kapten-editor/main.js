@@ -38,6 +38,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextareaState, Textarea, TextView, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { layoutOptions, props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
 import * as edit from "./edit.js";
+// kapten breadcrumb: the bar above the text.
+import * as crumbs from "./breadcrumb.js";
 import * as diff from "./diff.js";
 import * as remote from "./remote.js";
 import * as fieldKeys from "./fieldkeys.js";
@@ -158,6 +160,9 @@ function diffDock() {
 
 export default class FileEditor extends View {
   init(_props, cx) {
+    // kapten crumb-menu: a breadcrumb dropdown (breadcrumb.js menu()).
+    const crumbMenu = props()?.crumbMenu;
+    if (crumbMenu) { this.crumbMenu = crumbMenu; this.menuAt = crumbMenu.at ?? 0; this.handle = cx.focus_handle(); this.handle.focus(); crumbs.menuInit(this); return; }
     const menu = props()?.tabMenu;
     if (menu) {
       this.menu = menu;
@@ -2156,11 +2161,12 @@ export default class FileEditor extends View {
             .on_mouse_down("left", () => this.handle.focus())
             .child(previewLook(div().w_full()).child(this.page(t, d)))
         : h_flex().flex_1().min_h(0).items_stretch()
-            .child(v_flex().id(`fe-text-${d.n}`).flex_1().min_w(0).min_h(0).on_key_down((e, cx) => this.typed(d, e, cx))
+            .child(v_flex().id(`fe-text-${d.n}`).flex_1().min_w(0).min_h(0).on_key_down((e, cx) => { this.typed(d, e, cx); crumbs.moved(this, d, cx); })
               .on_mouse_down("left", e => {
                 this.linkPress = linkModifier(e) && e.click_count === 1 ? { doc: d, x: e.position.x, y: e.position.y } : null;
               })
-              .on_mouse_up("left", (e, cx) => { this.sourceLink(d, e, cx); this.planMouseUp(d, e, cx); })
+              .on_mouse_up("left", (e, cx) => { this.sourceLink(d, e, cx); this.planMouseUp(d, e, cx); crumbs.moved(this, d, cx); })
+              .child(crumbs.bar(this, t, d, cx))
               .child(Editor.new(d.state).font_family(settings().font_family).text_size(textSize()).flex_1().min_h(0)))
             .when(d.head !== null, el => el.child(this.ruler(t, d))))
       .when(Boolean(d), el => el.child(this.statusBar(t, d.of ?? d, d.n)))
@@ -2169,6 +2175,7 @@ export default class FileEditor extends View {
   }
 
   render(cx) {
+    if (this.crumbMenu) return crumbs.menu(this);
     if (this.menu) return this.renderTabMenu();
     fieldKeys.watch(MOD, cx);
     this.requests(cx);
