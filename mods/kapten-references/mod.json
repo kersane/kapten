@@ -1,0 +1,6 @@
+{
+  "place": "none",
+  "title": "References",
+  "focusable": true,
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 820, "height": 0.75 }
+}

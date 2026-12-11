@@ -27,6 +27,8 @@ import { layout, spaces, panes, focused, theme, props, closeOverlay, run, shared
 import * as match from "./match.js";
 import * as ops from "./ops.js";
 import * as fieldKeys from "./fieldkeys.js";
+// kapten symbols: "@" and "#" in the field (symbols.js).
+import { Symbols } from "./symbols.js";
 
 // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 const EDITOR = "kapten-editor";
@@ -64,7 +66,8 @@ export default class GoToFile extends View {
     this.poolKey = null; this.typedKey = null; this.filling = false;
     this.error = null; this.loading = false; this.asking = false; this.again = false;
     this.lately = []; this.late = new Set();
-    this.input = InputState.new({ placeholder: "Go to a file…" });
+    this.symbols = new Symbols();
+    this.input = InputState.new({ placeholder: "Go to a file…   @ symbol in file   # symbol in project" });
     this.input.on("change", (_e, cx) => { this.typed(cx); cx.notify(); });
     this.input.on("submit", () => this.pick(this.rows[this.at]));
     this.scroll = ScrollHandle.new();
@@ -72,6 +75,12 @@ export default class GoToFile extends View {
     // Up and Down in the field (keys.json, `mod:kapten-go-to-file > Input`): see fieldkeys.js.
     fieldKeys.bind("kapten-go-to-file", cx);
     if (typeof p.query === "string") this.input.set_value(p.query);
+    // kapten symbols: opened by the editor's Ctrl+Shift+O / Ctrl+T, already in a symbol mode.
+    const start = shared("kapten-go-to-file.start");
+    if (start && Date.now() - (start.at ?? 0) < 3000 && typeof start.query === "string") {
+      this.input.set_value(start.query);
+      if (!checking()) setShared("kapten-go-to-file.start", null);
+    }
     if (!this.pin) this.input.focus();
     if (checking()) return;
     // The field may not be drawn yet when the popup opens: it is given the keyboard again.
@@ -104,6 +113,10 @@ export default class GoToFile extends View {
       const around = file ? terminals.filter((p) => file.startsWith(`${p.cwd.replace(/\/+$/, "")}/`)).sort((a, b) => b.cwd.length - a.cwd.length)[0] : null;
       cwd = around?.cwd ?? (file ? file.slice(0, file.lastIndexOf("/")) || "/" : terminals[0]?.cwd ?? null);
     }
+    // kapten follow-files: the folder the Files panel shows (the focused agent's working
+    // folder, steady during a build), when it is on this machine.
+    const files = shared("kapten-files.where");
+    if (files?.cwd && (files.on ?? null) === on) cwd = files.cwd;
     if (this.pin) return { tab, pane: f?.pane ?? null, ...this.pin, file: null };
     return { tab, pane: f?.pane ?? null, cwd: cwd || space?.folder || null, on, file };
   }
@@ -157,6 +170,7 @@ export default class GoToFile extends View {
 
   // The rows for what the field says now, from what is at hand.
   show() {
+    if (this.symbols.active(this)) return this.symbols.show(this);
     const q = match.parse(this.input.value());
     // With nothing typed it is the project's own list, also while an answer for words is at hand.
     // The machine's last answer stays while the next is awaited, as what is looked in: one more
@@ -189,6 +203,8 @@ export default class GoToFile extends View {
   typed(cx) {
     this.at = 0;
     this.scroll.scroll_to_item(0);
+    // kapten symbols-debounce: symbols are ranked once the typing pauses (symbols.js).
+    if (this.symbols.active(this)) return this.symbols.typed(this, cx);
     this.show();
     if (!this.ix || !this.cut) return;
     const key = queryKey(match.parse(this.input.value()));
@@ -244,7 +260,9 @@ export default class GoToFile extends View {
   // to: the editor selects what a search found, here nothing, at the line's start or column).
   pick(r) {
     const { tab } = this.from ?? {};
-    if (!r || !tab || !this.root || this.gone) return;
+    // kapten symbols: a symbol's row opens its file at the symbol.
+    const sym = r?.symbol ? this.symbols.target(this, r) : null;
+    if (!r || !tab || (!this.root && !sym) || this.gone) return;
     const here = panes().filter((p) => p.tab === tab), editor = here.find((p) => p.mod === EDITOR);
     const beside = here.find((p) => p.pane === this.from.pane) ?? here.find((p) => p.focused) ?? here[0];
     if (!editor && !beside) return;
@@ -252,10 +270,10 @@ export default class GoToFile extends View {
     // Enter may come twice, as the field's `submit` and as a key.
     this.gone = true;
     this.close();
-    ops.remember(this.project, r.path);
+    if (!sym) ops.remember(this.project, r.path);
     setShared(`${EDITOR}.open`, {
-      tab, path: ops.under(this.root, r.path), on: this.on ?? null, at: Date.now(),
-      select: q.line ? { line: q.line, start: column, end: column } : null,
+      tab, path: sym ? sym.path : ops.under(this.root, r.path), on: sym ? sym.on : this.on ?? null, at: Date.now(),
+      select: sym ? { line: sym.line, start: sym.col - 1, end: sym.col - 1 } : q.line ? { line: q.line, start: column, end: column } : null,
     });
     const dock = editorDock();
     if (dock) run("layout.show", { id: dock });
@@ -265,6 +283,7 @@ export default class GoToFile extends View {
 
   // What the line under the list says.
   status(q) {
+    if (this.symbols.active(this)) return this.symbols.status(this);
     if (this.error) return this.error;
     if (this.loading) return "Reading the files…";
     if (!this.ix) return "";
@@ -282,6 +301,7 @@ export default class GoToFile extends View {
   }
 
   row(t, r, i) {
+    if (r.symbol) return this.symbols.row(this, t, r, i);
     return h_flex()
       .id(`gtf-${i}`)
       .flex_none()
@@ -303,6 +323,7 @@ export default class GoToFile extends View {
 
   render(cx) {
     fieldKeys.watch("kapten-go-to-file", cx);
+    this.symbols.ensure(this, cx);
     const t = theme(), rows = this.rows, q = match.parse(this.input.value());
     this.at = Math.max(0, Math.min(this.at, rows.length - 1));
     const name = this.root ? `${this.root.split("/").pop() || this.root}${this.on ? ` on ${this.on}` : ""}` : "";
@@ -329,17 +350,17 @@ export default class GoToFile extends View {
         cx.notify();
       })
       .child(h_flex().items_center().gap(8)
-        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child("Go to File"))
+        .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(this.symbols.active(this) ? this.symbols.title(this) : "Go to File"))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(name))
         .child(div().id("gtf-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(t.dim))
         .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground))
-        .when(Boolean(q.line), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`line ${num(q.line)}`))))
+        .when(Boolean(q.line) && !this.symbols.active(this), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`line ${num(q.line)}`))))
       .when(rows.length > 0, (el) => el.child(v_flex().id("gtf-list").flex_none().h(Math.min(rows.length, TALL) * ROW).overflow_y_scrollbar().track_scroll(this.scroll)
         .children(rows.map((r, i) => this.row(t, r, i)))))
       .child(h_flex().flex_none().px(4).gap(10).text_size(11).text_color(this.error ? t.blocked : t.dim)
         .child(div().flex_1().min_w(0).truncate().child(says))
-        .child(div().flex_none().text_color(t.dim).child("name:12 goes to a line")));
+        .child(div().flex_none().text_color(t.dim).child(this.symbols.active(this) ? this.symbols.hint(this) : "name:12 for a line · @ symbols · # in project")));
   }
 }

@@ -20,24 +20,37 @@ Copyright 2026 Stefano Ginella, Apache License 2.0. Its own NOTICE applies to th
 and `sheet-tabs` mods). Each mod below is a renamed, modified copy of the Power Tools mod named:
 - mods/kapten-editor      <- file-editor: one editor for the whole window that hides when its
                              last file closes; long lines don't wrap by default; preview font,
-                             size and width from the layout's options; comments for plan review.
+                             size and width from the layout's options; comments for plan review;
+                             F12, Shift+F12 and Ctrl+click; a breadcrumb with dropdowns
+                             (breadcrumb.js is new); split buttons and the same file on two sides.
 - mods/kapten-links       <- editor-links: opens files in kapten-editor.
 - mods/kapten-files       <- file-explorer: lives in the sidebar, follows the folder the focused
                              agent works in, ignores a program's brief folder changes (a build),
-                             reads folders in parallel, folds to its heading.
+                             reads folders in parallel, folds to its heading, opens the tree to
+                             the editor's active file; with props `part: "changes"` it is the
+                             Changes section (changes.js and section.js are new).
+- mods/kapten-project-files <- file-explorer, by way of kapten-files: the same tree, fixed to
+                             the space's own folder, in the right panel. Its icons/map.js and
+                             LICENSE are copies of kapten-files'; it draws kapten-files' icons.
 - mods/kapten-diff        <- git-diff: one diff block for the whole window instead of a pane per
                              tab, with a close button.
 - mods/kapten-git         <- git-panel: opens diffs and files in the window's blocks, and
                              ignores a program's brief folder changes.
-- mods/kapten-go-to-file  <- go-to-file: reads the window editor's file.
+- mods/kapten-go-to-file  <- go-to-file: reads the window editor's file, follows the Files
+                             panel's folder, and finds symbols ("@", "#"; symbols.js is new).
 - mods/kapten-search      <- project-search: opens results in the window editor.
 - mods/kapten-usage       <- agent-usage: unchanged apart from its name.
-- mods/kapten-tabs        <- tabs-names: its Editor button shows the window's editor block; no
-                             Files button (Files is in the sidebar).
+- mods/kapten-tabs        <- tabs-names: its Editor button shows the window's editor block; its
+                             Files button shows Project Files only when the right panel has it.
 All of them are renamed (every reference to the other mods follows the new names).
 
-mods/kapten-changes is new. Its icons.js and icon-map.js are copied from Power Tools'
-file-explorer.
+mods/kapten-references, setup.sh and extras/tools (cs-symbols, lsp-bridge) are new.
+
+extras/tools/cs-symbols builds against Microsoft.CodeAnalysis.CSharp (Roslyn, MIT License),
+which `dotnet` fetches from NuGet when it is built. extras/install-tools.sh and
+extras/install-tools.ps1 (Windows) install ripgrep (MIT/Unlicense), universal-ctags (GPL-2.0;
+on Windows its ctags-win32 builds), csharp-ls (MIT) and typescript-language-server
+(Apache-2.0) from their own releases or package managers; none of them is in this repository.
 
 Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme,
 version 5.40.0), MIT License: mods/kapten-files/icons/*.svg are unmodified copies of its icons

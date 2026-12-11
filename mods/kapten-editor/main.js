@@ -38,6 +38,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextareaState, Textarea, TextView, v_virtual_list, VirtualListScrollHandle, Scrollbar } from "gpui-base";
 import { layoutOptions, props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
 import * as edit from "./edit.js";
+// kapten breadcrumb: the bar above the text.
+import * as crumbs from "./breadcrumb.js";
 import * as diff from "./diff.js";
 import * as remote from "./remote.js";
 import * as fieldKeys from "./fieldkeys.js";
@@ -151,12 +153,33 @@ function hint(text, command) {
 // kapten diff-dock: a layout block running kapten-diff with props { global: true } is one diff
 // viewer for the whole window; when the layout has one, diffs open there instead of in a pane.
 function diffDock() {
-  const find = (n) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? n.id : (n?.children ?? []).reduce((id, c) => id ?? find(c), null));
+  // The block, or the column around it with id "diff" (a card of its own when the panes have gaps).
+  const find = (n, up) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? (up ?? n.id) : (n?.children ?? []).reduce((id, c) => id ?? find(c, n?.id === "diff" ? n.id : up), null));
   return find(layout());
+}
+
+// kapten twin: `state` made to say `text` by replacing only the part that differs, its cursor
+// kept where it was in the text around it. A read-only one is set whole.
+function splice(state, text) {
+  const old = state.value();
+  if (old === text) return;
+  const max = Math.min(old.length, text.length);
+  let p = 0, s = 0;
+  while (p < max && old.charCodeAt(p) === text.charCodeAt(p)) p++;
+  while (s < max - p && old.charCodeAt(old.length - 1 - s) === text.charCodeAt(text.length - 1 - s)) s++;
+  const cut = { start: p, end: old.length - s }, ins = text.slice(p, text.length - s), delta = ins.length - (cut.end - cut.start);
+  const sel = state.selected_range(), map = i => (i <= cut.start ? i : i >= cut.end ? i + delta : cut.start + ins.length);
+  state.set_selected_range(cut);
+  state.replace(ins);
+  if (state.value() !== text) state.set_value(text);
+  state.set_selected_range({ start: map(sel.start), end: map(sel.end) });
 }
 
 export default class FileEditor extends View {
   init(_props, cx) {
+    // kapten crumb-menu: a breadcrumb dropdown (breadcrumb.js menu()).
+    const crumbMenu = props()?.crumbMenu;
+    if (crumbMenu) { this.crumbMenu = crumbMenu; this.menuAt = crumbMenu.at ?? 0; this.handle = cx.focus_handle(); this.handle.focus(); crumbs.menuInit(this); return; }
     const menu = props()?.tabMenu;
     if (menu) {
       this.menu = menu;
@@ -265,7 +288,63 @@ export default class FileEditor extends View {
 
   // The tab that shows `d`'s rendered page on the other side (a doc with `of`), if there is one.
   pageBeside(d) {
-    return this.docs.find(o => o.of === d) ?? null;
+    return this.docs.find(o => o.of === d && !o.twin) ?? null;
+  }
+
+  // kapten twin: the twin of `d` (its second view on the other side), if there is one.
+  twinOf(d) {
+    return this.docs.find(o => o.of === d && o.twin) ?? null;
+  }
+
+  // kapten twin: `d` shown on the other side too (made for it, `dir`, when there is none), in a
+  // tab of its own text that follows the file's; the keyboard goes there.
+  twin(d, dir, cx) {
+    if (d?.of) d = d.of;
+    if (!d?.state) return;
+    d.temporary = false; // split, it is kept, as VS Code keeps it
+    const was = this.fronts();
+    let tw = this.twinOf(d);
+    if (!tw) {
+      const to = this.other(d.side) ?? this.addSide(dir === "down" ? "down" : "right");
+      this.finishCsv(this.doc(to), cx);
+      tw = this.twinDoc(d, to);
+      this.docs.push(tw);
+      this.labels = null;
+    }
+    tw.side.active = tw.id;
+    this.enter(tw.side);
+    this.resettle(was);
+    this.store();
+    this.focus();
+    cx.notify();
+  }
+
+  twinDoc(d, side) {
+    const t = theme(), ext = d.name.includes(".") ? d.name.split(".").pop().toLowerCase() : "txt", indent = indentOf(d);
+    const text = d.state.value();
+    const tw = { ...this.pageDoc(d, side), id: `twin:${d.id}`, twin: true, kind: null, wrap: d.wrap, readonly: d.readonly, text, prev: text };
+    tw.state = EditorState.new({
+      language: LANG[ext] ?? ext, value: text, readonly: Boolean(d.readonly), soft_wrap: d.wrap,
+      font_family: settings().font_family, font_size: textSize(), tab_size: indent.size, hard_tabs: indent.hard,
+      syntax: {
+        keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6,
+        heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.dim, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
+      },
+    });
+    tw.state.on("change", (_e, cx) => this.twinChanged(tw, cx));
+    tw.state.on("focus", (_e, cx) => { if (this.cur !== tw.side) { this.enter(tw.side); cx.notify(); } });
+    return tw;
+  }
+
+  // kapten twin: the twin was typed in: the file's own tab says the same (and so is unsaved).
+  twinChanged(tw, cx) {
+    if (!this.docs.includes(tw) || !tw.state) return;
+    const text = tw.state.value();
+    if (text === tw.text) return;
+    tw.prev = tw.text; tw.text = text;
+    const d = tw.of;
+    if (d?.state && d.state.value() !== text) { splice(d.state, text); this.changed(d, cx); }
+    cx.notify();
   }
 
   // The file `side` shows, when it can be changed now.
@@ -282,13 +361,14 @@ export default class FileEditor extends View {
         ...(this.split ? { split: this.split, shown: this.sides.map(s => s.active), at: this.sides.indexOf(this.cur) } : {}),
         open: this.docs.map(d => {
           const side = this.sides.indexOf(d.side) === 1 ? { side: 1 } : {};
+          if (d.twin) return null; // kapten twin: not kept
           if (d.of) return { path: d.path, on: d.on, page: true, ...side };
           const cell = this.csvReplacement(d);
           const draft = cell ? d.text.slice(0, cell.range.start) + cell.insert + d.text.slice(cell.range.end) : d.text;
           return { path: d.path, on: d.on, preview: d.preview, wrap: d.wrap, pinned: d.pinned, temporary: d.temporary, ...side,
             ...(d.csvWidths ? { csvWidths: d.csvWidths } : {}),
             ...(d.dirty || Boolean(cell) ? { draft, base: d.base } : {}) };
-        }),
+        }).filter(Boolean),
       }));
     } catch (e) { console.log(`${MOD}: could not keep the open files: ${e}`); }
   }
@@ -466,6 +546,9 @@ export default class FileEditor extends View {
     if (text === d.text) return;
     d.prev = d.text;
     d.text = text;
+    // kapten twin: its twin follows.
+    const twin = this.twinOf(d);
+    if (twin?.state && twin.state.value() !== text) { splice(twin.state, text); twin.text = twin.prev = text; }
     const dirty = !d.readonly && text !== d.base;
     if (dirty) d.temporary = false;
     const searching = d.side.find.open && this.shown(d);
@@ -862,6 +945,7 @@ export default class FileEditor extends View {
   }
 
   save(d, cx) {
+    if (d?.twin) d = d.of; // kapten twin: its file's tab saves
     this.finishCsv(d, cx);
     if (!d?.state || d.readonly || d.saving || !d.dirty) return;
     const text = d.state.value();
@@ -918,7 +1002,7 @@ export default class FileEditor extends View {
   // Takes the files in `gone` out of their strips, each with its page beside. A side whose
   // shown file went shows `back`, else the tab after it, else the one before.
   drop(gone, back = null) {
-    for (const d of [...gone]) { const page = this.pageBeside(d); if (page) gone.add(page); }
+    for (const d of [...gone]) { const page = this.pageBeside(d); if (page) gone.add(page); const twin = this.twinOf(d); if (twin) gone.add(twin); }
     for (const side of this.sides) {
       const active = this.doc(side);
       if (!active || !gone.has(active)) continue;
@@ -1096,6 +1180,7 @@ export default class FileEditor extends View {
     if (!d) return;
     // What it asks, it asks on the tab's side: the keyboard goes there.
     this.enter(d.side);
+    if (action === "twin") return this.twin(d, this.split?.dir ?? "right", cx); // kapten twin
     if (action === "split-right" || action === "split-down") return this.send(d, action === "split-down" ? "down" : "right", cx);
     if (action === "preview-aside") return this.previewAside(d, cx);
     if (action === "history") return this.history(d.of ?? d, cx);
@@ -1246,7 +1331,7 @@ export default class FileEditor extends View {
   revealInFiles(d) {
     if (!d || (!this.global && focused()?.tab !== this.tab)) return;
     const find = (node) => {
-      if (node?.content?.mod === "kapten-files") return [node];
+      if (node?.content?.mod === "kapten-files" && node.content.props?.part !== "changes") return [node]; // kapten changes-bundle
       for (const child of node?.children ?? []) {
         const path = find(child);
         if (path) return [node, ...path];
@@ -1266,7 +1351,8 @@ export default class FileEditor extends View {
   command(name, cx) {
     const side = this.cur, d = this.doc(), f = side.find;
     if (name === "focus") return this.focus();
-    if (name === "split-right" || name === "split-down") return d ? this.tabAction(name, d, cx) : undefined;
+    // kapten twin: split right / down shows the file on the other side too (the tab menu still moves it).
+    if (name === "split-right" || name === "split-down") return d ? this.twin(d, name === "split-down" ? "down" : "right", cx) : undefined;
     if (name === "preview-aside") return this.previewAside(d, cx);
     if (name === "rotate") return this.rotate();
     if (name === "other-side") {
@@ -1274,6 +1360,18 @@ export default class FileEditor extends View {
       return;
     }
     if (name === "reveal") return this.revealInFiles(d);
+    // kapten references: the name at the cursor, for the `references` popup (lsp-bridge).
+    if (name === "references" || name === "definition") {
+      if (!d?.state || d.preview) return void notify({ title: "Put the cursor on a name in the text", level: "info" });
+      const text = d.state.value(), p = edit.position(text, d.state.selected_range().start);
+      setShared("kapten-references.ask", { op: name, path: d.path, on: d.on ?? null, line: p.line, col: p.column, dirty: text !== d.base, at: Date.now() });
+      return void run("mod.open", { name: "kapten-references" });
+    }
+    // kapten symbols: Ctrl+Shift+O / Ctrl+T open Go to File in its symbol modes ("@", "#").
+    if (name === "symbols-file" || name === "symbols-project") {
+      setShared("kapten-go-to-file.start", { query: name === "symbols-file" ? "@" : "#", at: Date.now() });
+      return void run("mod.open", { name: "kapten-go-to-file" });
+    }
     // kapten plan-comments: what is selected (in the text, or the preview), for the plan review
     // section under the editor to comment on: source offsets, the lines they cover, and the text.
     if (name === "plan-selection") {
@@ -1494,6 +1592,7 @@ export default class FileEditor extends View {
   openTabMenu(d) {
     const items = Object.entries(TAB_ACTIONS).map(([name, label]) => [name, label, this.closeTargets(name, d).length > 0]);
     items.splice(1, 0, ["toggle-pin", d.pinned ? "Unpin" : "Pin", !d.of]);
+    items.splice(2, 0, ["twin", "Open to the Side", Boolean((d.of ?? d).state) && !this.twinOf(d.of ?? d) && !d.twin]); // kapten twin
     if (this.split) items.push(["split-right", "Move to Other Side", !d.of]);
     else {
       const can = this.of(d.side).length > 1;
@@ -1561,7 +1660,7 @@ export default class FileEditor extends View {
       .child(h_flex().id(`fe-tabs-${k}`).flex_1().min_w(0).h_full().gap(2).items_center().overflow_x_scroll()
         .children(this.of(side).map(o => {
           const on = o.id === side.active;
-          const dirty = o.dirty || o.csvEdit?.changed;
+          const dirty = (o.twin ? o.of : o).dirty || o.csvEdit?.changed;
           // A page beside is named after its text.
           const src = o.of ?? o, label = labels.get(src.id) ?? src.name, where = o.on ? `${o.on}: ${o.path}` : o.path;
           return h_flex().id(`fe-tab-${o.n}`).h(26).flex_none().max_w(220).pl(9).pr(4).gap(6).items_center().rounded(7).cursor_pointer()
@@ -1569,13 +1668,13 @@ export default class FileEditor extends View {
             .when(on, el => el.bg(here ? t.selected : t.hover))
             .when(!on, el => el.hover(s => s.bg(t.hover)))
             .when(Boolean(this.drag?.moving && this.drag.doc === o), el => el.opacity(0.45))
-            .tooltip(o.of ? `The rendered page of ${where}` : `${o.pinned ? "Pinned · " : ""}${where}`)
+            .tooltip(o.twin ? `A second view of ${where}` : o.of ? `The rendered page of ${where}` : `${o.pinned ? "Pinned · " : ""}${where}`)
             // A press that then moves is a drag (pointer()): the tab goes to the other side.
             .on_mouse_down("left", e => { this.drag = { doc: o, x: e.position.x, y: e.position.y, moving: false, zone: null, at: null }; })
             .on_click((e, cx) => { if (e.click_count === 2) o.temporary = false; this.show(o, cx); cx.notify(); })
             .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openTabMenu(o); })
             .when(o.pinned, el => el.child(svg("mods/workspace-chrome/pin.svg").size(12).flex_none().text_color(t.accent)))
-            .when(Boolean(o.of), el => el.child(div().flex_none().text_color(t.dim).child("Preview")))
+            .when(Boolean(o.of) && !o.twin, el => el.child(div().flex_none().text_color(t.dim).child("Preview")))
             // Herdr bundles Geist Mono's italic face. Its default UI font only has an upright face.
             .child(div().min_w(0).truncate().when(o.temporary, el => el.font_family("Geist Mono").italic()).child(label))
             .child(h_flex().id(`fe-shut-${o.n}`).size(18).flex_none().items_center().justify_center().rounded(5)
@@ -1602,6 +1701,19 @@ export default class FileEditor extends View {
       if (!d.readonly) {
         const dirty = d.dirty || d.csvEdit?.changed;
         out.push(this.button(t, `fe-save-${k}`, d.saving ? "Saving…" : "Save", hint(dirty ? "Save" : "Nothing to save", "save"), does("save"), { off: !dirty }));
+      }
+    }
+    // kapten split-buttons: a second side to the right or below, as the tab menu does; with two
+    // sides, the other button puts them the other way. A file shows on one side at a time, so a
+    // lone tab has nothing to split.
+    if (d && (!d.of || d.twin)) {
+      const can = Boolean((d.of ?? d).state), dir = this.split?.dir ?? null; // kapten twin: one tab is enough
+      for (const [want, name] of [["right", "split-right"], ["down", "split-down"]]) {
+        const way = want === "right" ? "side by side" : "one above the other";
+        const tip = dir ? (dir === want ? `The sides are ${way}` : `Put the sides ${way}`)
+          : can ? `Split ${want}: this file on a new side too` : "Not while the file is loading";
+        const act = dir ? (cx => { if (dir !== want) this.rotate(); }) : does(name);
+        out.push(this.button(t, `fe-${name}-${k}`, svg(`mods/pane/${name}.svg`).size(14), hint(tip, name), act, { on: dir === want, off: !dir && !can }));
       }
     }
     if (d?.kind === "html") out.push(this.button(t, `fe-browser-${k}`, "Open in Browser",
@@ -2022,6 +2134,8 @@ export default class FileEditor extends View {
       if (selection.start !== selection.end) return; // a drag is not a link click
       const url = edit.urlAt(d.text, selection);
       if (url) openWeb(url, cx);
+      // kapten ctrl-click: on a name in a C#/TypeScript/JavaScript file, Go to Definition (F12).
+      else if (/\.(cs|[cm]?[jt]sx?)$/i.test(d.path ?? "") && (/[\w$]/.test(d.text[selection.start] ?? "") || /[\w$]/.test(d.text[selection.start - 1] ?? ""))) this.command("definition", cx);
     });
   }
 
@@ -2132,7 +2246,7 @@ export default class FileEditor extends View {
       .when(Boolean(d && this.closing?.files[0] === d), el => el.child(this.notice(t, d, true)))
       .when(Boolean(d?.state && d.readonly), el => el.child(div().flex_none().px(12).py(5).border_b(1).border_color(t.border).text_size(11.5).text_color(t.dim).child(d.readonly)))
       .child(!d ? empty("Click a file in the Files panel to open it here")
-        : d.of ? div().id(`fe-view-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().px(28).py(20)
+        : d.of && !d.twin ? div().id(`fe-view-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().px(28).py(20)
             .on_mouse_down("left", () => this.handle.focus())
             .child(previewLook(div().w_full()).child(this.page(t, d.of, d)))
         : previews.binary(d.kind) || (d.preview && d.state && d.kind !== "markdown") ? this.previewContent(t, d, empty)
@@ -2141,11 +2255,12 @@ export default class FileEditor extends View {
             .on_mouse_down("left", () => this.handle.focus())
             .child(previewLook(div().w_full()).child(this.page(t, d)))
         : h_flex().flex_1().min_h(0).items_stretch()
-            .child(v_flex().id(`fe-text-${d.n}`).flex_1().min_w(0).min_h(0).on_key_down((e, cx) => this.typed(d, e, cx))
+            .child(v_flex().id(`fe-text-${d.n}`).flex_1().min_w(0).min_h(0).on_key_down((e, cx) => { this.typed(d, e, cx); crumbs.moved(this, d, cx); })
               .on_mouse_down("left", e => {
                 this.linkPress = linkModifier(e) && e.click_count === 1 ? { doc: d, x: e.position.x, y: e.position.y } : null;
               })
-              .on_mouse_up("left", (e, cx) => { this.sourceLink(d, e, cx); this.planMouseUp(d, e, cx); })
+              .on_mouse_up("left", (e, cx) => { this.sourceLink(d, e, cx); this.planMouseUp(d, e, cx); crumbs.moved(this, d, cx); })
+              .child(crumbs.bar(this, t, d, cx))
               .child(Editor.new(d.state).font_family(settings().font_family).text_size(textSize()).flex_1().min_h(0)))
             .when(d.head !== null, el => el.child(this.ruler(t, d))))
       .when(Boolean(d), el => el.child(this.statusBar(t, d.of ?? d, d.n)))
@@ -2154,6 +2269,7 @@ export default class FileEditor extends View {
   }
 
   render(cx) {
+    if (this.crumbMenu) return crumbs.menu(this);
     if (this.menu) return this.renderTabMenu();
     fieldKeys.watch(MOD, cx);
     this.requests(cx);

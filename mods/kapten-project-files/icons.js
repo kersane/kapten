@@ -1,9 +1,8 @@
-// Copied from kapten-files (its icons.js and icons/map.js, Material Icon Theme, MIT): mods cannot import across folders. The pictures stay in mods/kapten-files/icons/.
 // Which icon a file or a folder gets, as VS Code picks one from an icon theme: the whole name
 // first, then its extensions from the longest ("d.ts" before "ts"), then the plain one.
 // The icons and their table are Material Icon Theme's (icons/, MIT).
 
-import { FILE, FOLDER, NAMES, EXTS, FOLDERS, LIGHT, OPEN } from "./icon-map.js";
+import { FILE, FOLDER, NAMES, EXTS, FOLDERS, LIGHT, OPEN } from "./icons/map.js";
 
 const at = (icon) => `mods/kapten-files/icons/${icon}.svg`;
 

@@ -1,3 +1,7 @@
+// kapten-files' Changes view (props { part: "changes" }): the Git changes of the folder the Files
+// panel shows, VS Code style. Bundled with Files so the two always show the same place; main.js
+// hands a copy opened with that part to this class.
+//
 // Source control in the sidebar, as VS Code's: what the repository of the focused pane's folder
 // has changed, in "Staged Changes" and "Changes" (untracked files with them, marked U). A click on
 // a file shows its diff in the tab's `kapten-diff` pane, beside the terminals (as the Git panel's
@@ -10,11 +14,11 @@
 // the window is active, and right after each of its own changes.
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, panes, terminals, agents, focused, exec, theme, settings, run, setShared, layout, checking, window as app } from "herdr";
+import { spaces, panes, terminals, agents, focused, exec, theme, settings, run, shared, setShared, layout, checking, window as app } from "herdr";
 import { fileIcon } from "./icons.js";
 import { sectionOf, foldTitle, isFolded } from "./section.js";
 
-const MOD = "kapten-changes", HEAD = 32, EVERY = 3000, FOLDED_EVERY = 15000, MOST = 500;
+const MOD = "kapten-files", HEAD = 32, EVERY = 3000, FOLDED_EVERY = 15000, MOST = 500;
 const ICON = (name) => `mods/${MOD}/${name}.svg`;
 
 // ---- which folder (as Files picks it; see kapten-files's location())
@@ -33,6 +37,10 @@ function terminalFolder(space, tab) {
   return (all.find(p => p.tab === tab) ?? all.find(p => tabs.has(p.tab)))?.cwd ?? null;
 }
 function location() {
+  // Bundled with Files: the folder the Files panel shows, which it publishes as it moves. The
+  // rest is the same choice made here, for a layout with no Files panel.
+  const files = shared("kapten-files.where");
+  if (files?.cwd) return { cwd: files.cwd, on: files.on ?? null };
   const space = spaces().find(s => s.active), f = focused();
   const pane = f?.pane ? panes().find(p => p.pane === f.pane) : null;
   if (pane?.mod && held.has(pane.tab)) { const h = held.get(pane.tab); return { ...h.at, cwd: workFolder(h.terminal) || h.at.cwd }; }
@@ -51,7 +59,8 @@ function editorDock() {
 
 // The window-wide Diff block (kapten), if the layout has one: diffs open there.
 function diffDock() {
-  const find = (n) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? n.id : (n?.children ?? []).reduce((id, c) => id ?? find(c), null));
+  // The block, or the column around it with id "diff" (a card of its own when the panes have gaps).
+  const find = (n, up) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? (up ?? n.id) : (n?.children ?? []).reduce((id, c) => id ?? find(c, n?.id === "diff" ? n.id : up), null));
   return find(layout());
 }
 
@@ -72,7 +81,7 @@ function parse(out) {
   return { staged: staged.sort(byPath), changes: changes.sort(byPath) };
 }
 
-export default class Changes extends View {
+export class Changes extends View {
   init(_props, cx) {
     this.key = null; this.root = null; this.on = null; this.cwd = null;
     this.staged = []; this.changes = []; this.error = null; this.loaded = false;
@@ -83,7 +92,7 @@ export default class Changes extends View {
     this.tick(cx);
   }
 
-  section() { return sectionOf(c => c.mod === MOD); }
+  section() { return sectionOf(c => c.mod === MOD && c.props?.part === "changes"); }
 
   tick(cx) {
     if (this.busy) return;
