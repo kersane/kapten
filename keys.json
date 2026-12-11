@@ -63,5 +63,10 @@
   "mod:kapten-go-to-file > Input": {
     "up": "kapten-go-to-file.up",
     "down": "kapten-go-to-file.down"
+  },
+  "mod:kapten-project-files": {
+    "alt-shift-z": "kapten-project-files.undo",
+    "alt-shift-c": "kapten-project-files.copy-path",
+    "alt-shift-r": "kapten-project-files.copy-relative-path"
   }
 }

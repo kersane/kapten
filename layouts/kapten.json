@@ -424,7 +424,7 @@
               "min": 37
             },
             {
-              "id": "files",
+              "id": "kapten-files",
               "type": "block",
               "size": {
                 "weight": 1
@@ -611,6 +611,13 @@
                       "id": "panel-body",
                       "type": "stack",
                       "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "kapten-project-files"
+                          }
+                        },
                         {
                           "id": "changes",
                           "type": "block",
