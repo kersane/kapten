@@ -1331,7 +1331,7 @@ export default class FileEditor extends View {
   revealInFiles(d) {
     if (!d || (!this.global && focused()?.tab !== this.tab)) return;
     const find = (node) => {
-      if (node?.content?.mod === "kapten-files") return [node];
+      if (node?.content?.mod === "kapten-files" && node.content.props?.part !== "changes") return [node]; // kapten changes-bundle
       for (const child of node?.children ?? []) {
         const path = find(child);
         if (path) return [node, ...path];

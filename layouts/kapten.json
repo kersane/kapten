@@ -445,7 +445,10 @@
               },
               "min": 32,
               "content": {
-                "mod": "kapten-changes"
+                "mod": "kapten-files",
+                "props": {
+                  "part": "changes"
+                }
               }
             }
           ],

@@ -21,6 +21,8 @@ import Naming from "./naming.js";
 import Confirm from "./confirm.js";
 import { fileIcon, folderIcon } from "./icons.js";
 import * as ops from "./ops.js";
+// kapten changes-bundle: the Changes view of this mod (props { part: "changes" }).
+import { Changes } from "./changes.js";
 import { formatShortcut } from "./shortcut.js";
 import { sh } from "./sh.js";
 
@@ -47,7 +49,7 @@ function inSheet() {
   const walk = (node, inside) => {
     if (!node || typeof node !== "object") return null;
     const here = inside || node.id === "sheet";
-    if (node.content?.mod === MOD) return here;
+    if (node.content?.mod === MOD && node.content.props?.part !== "changes") return here;
     for (const child of node.children ?? []) {
       const found = walk(child, here);
       if (found !== null) return found;
@@ -132,7 +134,7 @@ const key = () => JSON.stringify(location());
 // as VS Code's views do; the size it had is kept in shared `sidebar.sections` (kapten-side/section.js).
 const FOLD_KEPT = "sidebar.sections";
 const foldFind = (n, id) => (n?.id === id ? n : (n?.children ?? []).reduce((f, c) => f ?? foldFind(c, id), null));
-const foldSection = () => (foldFind(layout(), "sidebar-lists")?.children ?? []).find(n => n.content?.mod === MOD) ?? null;
+const foldSection = () => (foldFind(layout(), "sidebar-lists")?.children ?? []).find(n => n.content?.mod === MOD && n.content.props?.part !== "changes") ?? null;
 const foldIsFolded = (node, head) => node?.size?.px != null && node.size.px <= head + 2;
 function foldToggle(node, head) {
   const kept = { ...(shared(FOLD_KEPT) ?? {}) };
@@ -286,6 +288,7 @@ function editorDock() {
 export default class Files extends View {
   init(_props, cx) {
     // Opened by itself as a popup or a dialog: the menu, the name prompt, the Trash question.
+    if (props()?.part === "changes") { this.changes = new Changes(); this.changes.init(_props, cx); return; }
     const p = props();
     const Other = p?.menu ? Menu : p?.naming ? Naming : p?.confirm ? Confirm : null;
     if (Other) {
@@ -874,6 +877,7 @@ export default class Files extends View {
   }
 
   render(cx) {
+    if (this.changes) return this.changes.render(cx);
     if (this.other) return this.other.render(cx);
     if (key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);

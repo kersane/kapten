@@ -2,7 +2,7 @@
 // the sidebar's `sidebar-lists` column; folded, it is resized to its heading's height (the layout
 // keeps that across restarts), and unfolding gives back the size it had, kept in shared
 // `sidebar.sections`. Dragging a folded section's edge open unfolds it too: folded is only ever
-// "as short as its heading". The same few lines are in kapten-changes (section.js) and in the Files
+// "as short as its heading". The same few lines are in kapten-files (section.js, for Changes) and in the Files
 // panel (patch marker `kapten fold`).
 import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
