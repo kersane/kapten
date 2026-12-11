@@ -54,7 +54,8 @@ export function copyPath(cx, root, path, relative = false) {
 // kapten diff-dock: a layout block running kapten-diff with props { global: true } is one diff
 // viewer for the whole window; when the layout has one, diffs open there instead of in a pane.
 function diffDock() {
-  const find = (n) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? n.id : (n?.children ?? []).reduce((id, c) => id ?? find(c), null));
+  // The block, or the column around it with id "diff" (a card of its own when the panes have gaps).
+  const find = (n, up) => (n?.content?.mod === "kapten-diff" && n.content.props?.global ? (up ?? n.id) : (n?.children ?? []).reduce((id, c) => id ?? find(c, n?.id === "diff" ? n.id : up), null));
   return find(layout());
 }
 function editorDock() {

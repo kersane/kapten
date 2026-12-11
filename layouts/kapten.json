@@ -69,6 +69,30 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "editor": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
+          },
+          "diff": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         },
         "8": {
@@ -111,6 +135,30 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "editor": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
+          },
+          "diff": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         },
         "12": {
@@ -153,6 +201,30 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "editor": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
+          },
+          "diff": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            }
           }
         }
       }
@@ -469,18 +541,24 @@
                 },
                 {
                   "id": "diff",
-                  "type": "block",
+                  "type": "column",
                   "hidden": true,
                   "size": {
                     "weight": 1
                   },
                   "min": 360,
-                  "content": {
-                    "mod": "kapten-diff",
-                    "props": {
-                      "global": true
+                  "children": [
+                    {
+                      "id": "diff-body",
+                      "type": "block",
+                      "content": {
+                        "mod": "kapten-diff",
+                        "props": {
+                          "global": true
+                        }
+                      }
                     }
-                  }
+                  ]
                 },
                 {
                   "id": "editor",
