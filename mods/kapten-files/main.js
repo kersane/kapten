@@ -393,6 +393,8 @@ export default class Files extends View {
     const { cwd, on } = location(), next = key();
     const visiting = next !== this.context?.key;
     if (visiting) {
+      // kapten follow-files: where this panel is, for Go to File. A step later: not in the draw.
+      if (!checking()) cx.spawn(async (cx) => { await cx.sleep(0); setShared("kapten-files.where", { cwd: cwd ?? null, on: on ?? null, at: Date.now() }); });
       if (this.context) {
         this.saved.set(this.context.key, { folders: this.folders });
         // At most 64 folders can have a watch waiting: the one no longer shown lets go.
@@ -718,7 +720,18 @@ export default class Files extends View {
     return path;
   }
 
+  // kapten auto-reveal: opens the folders down to `path` and scrolls its row into view, as
+  // reveal() does, but leaves the keyboard alone and says nothing when the row can't be shown.
+  followActive(path, cx) {
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) this.folders.add(path.slice(0, i));
+    this.scrollTo = path; this.quietScroll = true;
+    if (!this.handle.is_focused()) this.cursor = path;
+    this.refresh(cx, true);
+    cx.notify();
+  }
+
   reveal(cx) {
+    this.quietScroll = false;
     const path = this.activeFile();
     if (!path) return notify({ title: "Cannot reveal this file", body: "The active editor file must be inside the folder shown in Files." });
     for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) this.folders.add(path.slice(0, i));
@@ -870,6 +883,13 @@ export default class Files extends View {
     if (ops.waiting()) cx.spawn(async cx => { await cx.sleep(0); const r = ops.take(); if (r) this.act(r, cx); });
     const t = theme();
     const active = this.activeFile(), shown = this.shown(active);
+    // kapten auto-reveal: a file newly active in the editor is opened up to in the tree; a
+    // folder closed by hand afterwards stays closed until another file is active. A step later:
+    // not in the draw.
+    if (active && active !== this.followed) {
+      this.followed = active;
+      cx.spawn(async cx => { await cx.sleep(0); if (this.activeFile() === active) this.followActive(active, cx); });
+    } else if (!active) this.followed = null;
     const reveal = shared("kapten-files.reveal");
     // Begun in the draw: the task waits `cx.sleep(0)` first, out of the draw and still this
     // panel. Not `await null`, whose continuation can run under another mod (one job queue).
@@ -889,7 +909,7 @@ export default class Files extends View {
       if (index >= 0) { this.scroll.scroll_to_item(index); this.scrollTo = null; }
       else if (!this.loading) {
         this.scrollTo = null;
-        cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
+        if (!this.quietScroll) cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
       }
     }
     if (!this.scrollTo && !this.tree.includes(this.cursor)) this.cursor = this.tree.includes(shown) ? shown : this.tree[0] ?? null;

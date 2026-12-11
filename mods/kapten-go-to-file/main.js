@@ -113,6 +113,10 @@ export default class GoToFile extends View {
       const around = file ? terminals.filter((p) => file.startsWith(`${p.cwd.replace(/\/+$/, "")}/`)).sort((a, b) => b.cwd.length - a.cwd.length)[0] : null;
       cwd = around?.cwd ?? (file ? file.slice(0, file.lastIndexOf("/")) || "/" : terminals[0]?.cwd ?? null);
     }
+    // kapten follow-files: the folder the Files panel shows (the focused agent's working
+    // folder, steady during a build), when it is on this machine.
+    const files = shared("kapten-files.where");
+    if (files?.cwd && (files.on ?? null) === on) cwd = files.cwd;
     if (this.pin) return { tab, pane: f?.pane ?? null, ...this.pin, file: null };
     return { tab, pane: f?.pane ?? null, cwd: cwd || space?.folder || null, on, file };
   }
