@@ -5,7 +5,8 @@ stacks a usage meter and four sections that fold to their headings: Spaces, Agen
 (with past sessions and the folder each agent works in now), Files (the focused agent's
 folder) and Changes (that folder's Git status, VS Code style). On the right, the active tab's
 terminals sit on a rounded sheet; one Diff panel and one Editor column open beside them when
-needed, and Claude Code plans open in the editor with a review section under it.
+needed, and Claude Code plans open in the editor with a review section under it. A second,
+static Files panel on the right shows the space's own folder.
 
 ![Kapten](preview.png)
 
@@ -42,7 +43,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   - **Editor** column (hidden until used, weight 1, min 320): file tabs, Edit/Find/Save, the
     text or its Markdown preview. Under it, the plan review section (240 px, hidden unless a
     plan waits).
-  - Git panel (hidden, 368 px).
+  - Right panel (hidden, 368 px), a stack: Project Files (the tab bar's Files button) or the
+    Git panel (Git button). Project Files has the Files header (32 px, "Files", the folder's
+    name, reveal and search buttons) and the same tree.
 
 ## How it behaves
 
@@ -55,7 +58,11 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - **Files follows focus**: the focused terminal's folder, its agent's working folder if it has
   one. While a program runs in the terminal (a build), Files keeps the folder the shell had,
   so a build that changes folders doesn't make the tree jump.
-- **Changes**: read with `git status --porcelain=v1 -z --no-renames` every 3 s (15 s while
+- **Project Files**: the active space's `folder`, or when it has none the folder its first
+  terminal was in when first seen; kept until the mod reloads, so agents, focus and the editor
+  never move it. A click opens the file in the editor; it doesn't reveal the editor's file and
+  doesn't tell Go to File where it is.
+- **Changes**: the folder Files shows (shared `kapten-files.where`), read with `git status --porcelain=v1 -z --no-renames` every 3 s (15 s while
   folded), only while the window is active. Click a row: its diff opens in the Diff panel.
   Hover a row: open the file in the editor, stage (`git add`) or unstage
   (`git restore --staged`). Hover a group: stage all (`git add -A`) or unstage all (`git reset`).
@@ -70,6 +77,22 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   Approve - auto (answer Claude's menu).
 - **Keys**: Ctrl+P Go to File, Alt+E editor, Alt+G Git panel, Alt+Shift+U usage,
   Alt+Shift+Z undo in Files; the editor has VS Code-like keys.
+- **Symbols**: in Go to File, `@` lists the editor's file's symbols (nested, in file order) and
+  `#` searches the project's. Ranked once
+  typing pauses for 300 ms. Rows: kind, name with the matched letters lit, signature, class,
+  file:line; Enter opens the editor at the symbol.
+- **References and definitions**: Shift+F12 in the editor opens a popup of every reference to
+  the name at the cursor, grouped by file, each line's text with the name lit; F12 or
+  Ctrl+click goes to the definition (one: opened at once; several: the popup). While a
+  project's language server loads, the popup says so and counts seconds.
+- **Files follows the editor**: the file made active is opened up to in the tree, lit and
+  scrolled to, without taking the keyboard.
+- **Breadcrumb**: a 24 px bar above the text, 11.5 px: path › namespace › class › member at the
+  cursor (types `ansi3`, callables `ansi5`). Dropdowns at the pointer: siblings of a symbol,
+  the file's whole outline from its name, the inside of the last symbol from a trailing `›`.
+- **Split**: split right / down buttons (the `pane` mod's icons) after Save; with one side they
+  show the file on a second side in a twin tab with its own buffer, kept the same as the file's
+  tab both ways; with two, they turn the sides.
 - **Settings → Look**: Pane gaps (off/4/8/12), Sidebar button (rail/hide), Space marks
   (color/letter), Helpers (show/folded), Editor preview font (Interface, Segoe UI, Georgia,
   Geist Mono, JetBrains Mono), text size (13–18) and width (820/1000/1200/full).
@@ -78,26 +101,63 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 
 - `layouts/kapten.json`: root row (`titlebar: none`, `terminal_padding: [6, 18]`,
   `link_handlers: ["kapten-links"]`) → `sidebar` column (top, `usage-side`, `sidebar-lists`
-  column with `spaces`, `agents`, `files`, `scm`, footer) and `work` column (`tabs`,
+  column with `spaces`, `agents`, `kapten-files`, `scm`, footer) and `work` column (`tabs`,
   `work-body` row → `sheet` row with `main` (tab block), `diff`, `editor` column
-  (`editor-body`, `kapten-plan-review`), `panel` column).
-- Mods: `kapten-side` (props `part`: `spaces` | `agents`), `kapten-files` (props `bare`),
-  `kapten-changes`, `kapten-usage` (props `role: side`), `kapten-tabs`, `kapten-diff` and
+  (`editor-body`, `kapten-plan-review`), `panel` column → `panel-body` stack with `files`
+  (`kapten-project-files`) and `changes` (`kapten-git`)).
+- Mods: `kapten-side` (props `part`: `spaces` | `agents` | `foot`), `kapten-files` (props
+  `bare`; with `part: "changes"` the Changes view, `changes.js`), `kapten-project-files`,
+  `kapten-usage` (props `role: side`), `kapten-tabs`, `kapten-diff` and
   `kapten-editor` (props `global: true`: one for the window), `kapten-plan-review`,
-  `kapten-git`, `kapten-go-to-file`, `kapten-search`, `kapten-links`. Shipped: `sheet-side`,
-  `sheet-pane`, `workspace-chrome` icons.
+  `kapten-git`, `kapten-go-to-file` (with `symbols.js`), `kapten-search`, `kapten-links`,
+  `kapten-references` (popup). Shipped: `sheet-side`, `sheet-pane`, `workspace-chrome` icons.
 - Shared state: `<mod>.open` requests (`kapten-editor.open`, `kapten-diff.open`: the
   requester sets them with the focused tab and shows the block with `layout.show`),
   `sidebar.sections` (folded sections' sizes), `kapten-plan-review.pending` and `.comments`.
 - Commands: `layout.show`, `layout.hide`, `layout.resize` (folding), `pane.focus`,
   `agent.focus`, `mod.open`.
-- Programs: `git`, `rg`, `sh`, `python3` (sessions), `hc label | keys | send | read`, `gh`.
+- Programs: `git`, `rg`, `sh`, `python3` (sessions), `hc label | keys | send | read`, `gh`;
+  for code navigation `ctags`, `cs-symbols`, `lsp-bridge` (`extras/tools`; set up by
+  `extras/install-tools.sh` on each machine with code).
+- `lsp-bridge`: `lsp-bridge query '<json>'` asks; the first question starts the bridge with
+  `hc run --bg --no-parent --rm --name lsp-bridge` and the bridge starts `csharp-ls` (nearest
+  .slnx/.sln) or `typescript-language-server` (nearest tsconfig.json) per project.
+- `extras/install-tools.sh` (Linux x86_64/ARM64, macOS: Homebrew first) and
+  `extras/install-tools.ps1` (Windows: ripgrep, ctags-win32 6.2, cs-symbols win-x64/arm64 with
+  launchers for PowerShell and for Git's sh; lsp-bridge with the same two launchers, csharp-ls,
+  typescript-language-server).
+- `setup.sh`: the one setup: Herdr parts into the Herdr home (`HERDR_APP_HOME`), keys merged
+  without replacing the person's, `extras/install-tools.sh` and the Claude Code extras here and,
+  with `--on`, on other machines through `hc exec` (the parts packed into one argument).
 - `extras/claude-code`: `statusline.mjs` (usage cache, `herdr.cwd` label) and
   `herdr-plan-ready.sh` (PreToolUse hook on ExitPlanMode).
 
 ## Watch out
 
 - Mods can't import across folders: `section.js`, `icons.js` and `icon-map.js` are copies.
+  `kapten-project-files` is a copy of `kapten-files` with its own `location()`: keep the two
+  in step.
+- Layout ids are unique: the tab bar's Files button selects the `panel-body` child `files`, so
+  the sidebar's Files block is `kapten-files`. A second node with the same id breaks the first.
+- Never bring a big reply back from another machine: its answers share one connection, and a
+  reply of a few MB holds every other command on that machine up until timeouts stop them.
+  So a project's symbol index stays there and a search brings back at most 1,000 candidates.
+- A remote `exec` ends everything its command started, even detached processes: a helper
+  that must stay up is started with `hc run`.
+- lsp-bridge on Windows: a named pipe (`\\.\pipe\lsp-bridge-<user>`) instead of a Unix socket;
+  typescript-language-server started as `node cli.mjs` (Node won't start npm's .cmd launchers);
+  paths handed back as `C:/…`; outside a git checkout the .sln search stops at the project.
+- typescript-language-server answers from half a project until it has loaded: the first
+  question waits for the opened file's diagnostics (it sends them only to a client that
+  declares `publishDiagnostics`).
+- The breadcrumb's outline: cs-symbols gives each C# symbol's end line; ctags' TypeScript
+  parser gives none, so a symbol runs until the next one as deep or less begins. A
+  ScrollHandle can't be made while drawing: a dropdown makes its own in init.
+- A twin tab copies edits by replacing only the part that differs (common prefix and
+  suffix), so the other view's cursor stays; the file's own tab saves.
+- ctags' C# parser misses records and primary constructors: C# symbols come from Roslyn's
+  parser (`cs-symbols`). A folder holding a bare repository answers `git rev-parse
+  --is-inside-work-tree` with "false" and exit 0: test the word, not the exit.
 - A terminal's `cwd` is its foreground program's; a build can switch it many
   times a second. Only take a new folder while the shell is in front.
 - A section folds by `layout.resize` to its heading's px; a `min` above the heading height
