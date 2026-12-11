@@ -1351,10 +1351,22 @@ export default class FileEditor extends View {
     }
   }
 
+  // kapten refresh: the file read again from its machine, on demand: look() takes what is on
+  // disk when nothing is unsaved, and says the file changed when something is. Diagrams that
+  // failed are tried again and the preview's images read again.
+  refreshFile(d, cx) {
+    d = d?.of ?? d;
+    if (!d || !this.docs.includes(d)) return;
+    mermaid.retry();
+    this.look(d, cx);
+    this.refreshPreview(d, cx, true);
+  }
+
   // A key command (keys.json), or a button here.
   command(name, cx) {
     const side = this.cur, d = this.doc(), f = side.find;
     if (name === "focus") return this.focus();
+    if (name === "refresh") return this.refreshFile(d, cx); // kapten refresh
     // kapten twin: split right / down shows the file on the other side too (the tab menu still moves it).
     if (name === "split-right" || name === "split-down") return d ? this.twin(d, name === "split-down" ? "down" : "right", cx) : undefined;
     if (name === "preview-aside") return this.previewAside(d, cx);
@@ -1706,6 +1718,8 @@ export default class FileEditor extends View {
         const dirty = d.dirty || d.csvEdit?.changed;
         out.push(this.button(t, `fe-save-${k}`, d.saving ? "Saving…" : "Save", hint(dirty ? "Save" : "Nothing to save", "save"), does("save"), { off: !dirty }));
       }
+      // kapten refresh
+      out.push(this.button(t, `fe-refresh-${k}`, svg("mods/kapten-editor/refresh.svg").size(14), hint("Reload the file from disk and redraw the preview", "refresh"), does("refresh"), { off: Boolean((d.of ?? d).looking) }));
     }
     // kapten split-buttons: a second side to the right or below, as the tab menu does; with two
     // sides, the other button puts them the other way. A file shows on one side at a time, so a
