@@ -1275,6 +1275,18 @@ export default class FileEditor extends View {
       return;
     }
     if (name === "reveal") return this.revealInFiles(d);
+    // kapten references: the name at the cursor, for the `references` popup (lsp-bridge).
+    if (name === "references" || name === "definition") {
+      if (!d?.state || d.preview) return void notify({ title: "Put the cursor on a name in the text", level: "info" });
+      const text = d.state.value(), p = edit.position(text, d.state.selected_range().start);
+      setShared("kapten-references.ask", { op: name, path: d.path, on: d.on ?? null, line: p.line, col: p.column, dirty: text !== d.base, at: Date.now() });
+      return void run("mod.open", { name: "kapten-references" });
+    }
+    // kapten symbols: Ctrl+Shift+O / Ctrl+T open Go to File in its symbol modes ("@", "#").
+    if (name === "symbols-file" || name === "symbols-project") {
+      setShared("kapten-go-to-file.start", { query: name === "symbols-file" ? "@" : "#", at: Date.now() });
+      return void run("mod.open", { name: "kapten-go-to-file" });
+    }
     // kapten plan-comments: what is selected (in the text, or the preview), for the plan review
     // section under the editor to comment on: source offsets, the lines they cover, and the text.
     if (name === "plan-selection") {
@@ -2023,6 +2035,8 @@ export default class FileEditor extends View {
       if (selection.start !== selection.end) return; // a drag is not a link click
       const url = edit.urlAt(d.text, selection);
       if (url) openWeb(url, cx);
+      // kapten ctrl-click: on a name in a C#/TypeScript/JavaScript file, Go to Definition (F12).
+      else if (/\.(cs|[cm]?[jt]sx?)$/i.test(d.path ?? "") && (/[\w$]/.test(d.text[selection.start] ?? "") || /[\w$]/.test(d.text[selection.start - 1] ?? ""))) this.command("definition", cx);
     });
   }
 

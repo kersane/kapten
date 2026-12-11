@@ -32,7 +32,9 @@
     "alt-shift-f3": "kapten-editor.prev-change",
     "ctrl-\\": "kapten-editor.split-right",
     "ctrl-shift-\\": "kapten-editor.other-side",
-    "ctrl-shift-f": "kapten-editor.search-project"
+    "ctrl-shift-f": "kapten-editor.search-project",
+    "f12": "kapten-editor.definition",
+    "shift-f12": "kapten-editor.references"
   },
   "mod:kapten-editor > Input": {
     "ctrl-f": "kapten-editor.find",
@@ -40,7 +42,9 @@
     "ctrl-w": "kapten-editor.close",
     "ctrl-shift-v": "kapten-editor.preview",
     "ctrl-\\": "kapten-editor.split-right",
-    "ctrl-shift-\\": "kapten-editor.other-side"
+    "ctrl-shift-\\": "kapten-editor.other-side",
+    "f12": "kapten-editor.definition",
+    "shift-f12": "kapten-editor.references"
   },
   "mod:kapten-files": {
     "alt-shift-c": "kapten-files.copy-path",
