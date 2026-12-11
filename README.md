@@ -28,6 +28,10 @@ Built for Herdr 0.1.21. Based on Herdr's `main` layout and on
   (built from `extras/tools`, needs the .NET SDK), `lsp-bridge` (needs Node) and the language
   servers `csharp-ls` and `typescript-language-server`. `extras/install-tools.sh` sets them up
   (below). Without them the editor works; those keys say what is missing.
+- For Mermaid diagrams in the Markdown preview, on the computer running Herdr: `node` and a
+  Chromium-family browser (Edge, Chrome, Chromium, Brave or Vivaldi; Windows always has Edge).
+  Mermaid itself is bundled. Without a browser, Mermaid's command line (`mmdc`) is used if you
+  installed it; Kapten never installs it. With neither, the preview shows the diagram's code.
 
 Installing the layout does not install any program: Herdr copies files into its own folder,
 and these programs belong on the machines your spaces are on, which may be other computers.
@@ -195,6 +199,14 @@ file you switch to is opened up to in the tree.
   already, the buttons turn the two sides. A tab's menu also has Open to the Side, and Split
   Right / Down to move a tab across. Two sides at most; the second view of a file is not kept
   across restarts.
+- **Refresh** (after Save) reads the file again from disk; nothing watches files. With no
+  unsaved edits the editor takes what is on disk; with some, it says the file changed instead of
+  replacing them. The preview's images are read again and failed diagrams drawn again.
+- **Mermaid**: a ` ```mermaid ` block in Markdown shows as its diagram in the preview, with a
+  Diagram | Code switch above it. Diagrams are drawn on this computer (even for files on other
+  machines) and kept per text and light/dark theme; one being typed is redrawn after a short
+  pause. Labels are plain text: formatting inside a label (bold, links) is not drawn. A diagram
+  with a mistake shows Mermaid's error and its code.
 
 ## Settings
 

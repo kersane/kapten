@@ -22,7 +22,9 @@ and `sheet-tabs` mods). Each mod below is a renamed, modified copy of the Power 
                              last file closes; long lines don't wrap by default; preview font,
                              size and width from the layout's options; comments for plan review;
                              F12, Shift+F12 and Ctrl+click; a breadcrumb with dropdowns
-                             (breadcrumb.js is new); split buttons and the same file on two sides.
+                             (breadcrumb.js is new); split buttons and the same file on two sides;
+                             a Refresh button; Mermaid diagrams in the Markdown preview
+                             (mermaid.js and mermaid-render.mjs are new).
 - mods/kapten-links       <- editor-links: opens files in kapten-editor.
 - mods/kapten-files       <- file-explorer: lives in the sidebar, follows the folder the focused
                              agent works in, ignores a program's brief folder changes (a build),
@@ -51,6 +53,10 @@ which `dotnet` fetches from NuGet when it is built. extras/install-tools.sh and
 extras/install-tools.ps1 (Windows) install ripgrep (MIT/Unlicense), universal-ctags (GPL-2.0;
 on Windows its ctags-win32 builds), csharp-ls (MIT) and typescript-language-server
 (Apache-2.0) from their own releases or package managers; none of them is in this repository.
+
+Mermaid (https://github.com/mermaid-js/mermaid, version 12.3.0), Copyright (c) 2014 - 2022
+Knut Sveidqvist, MIT License: mods/kapten-editor/mermaid.min.js is an unmodified copy of its
+dist/mermaid.min.js. Its license is in mods/kapten-editor/mermaid-LICENSE.
 
 Material Icon Theme (https://github.com/material-extensions/vscode-material-icon-theme,
 version 5.40.0), MIT License: mods/kapten-files/icons/*.svg are unmodified copies of its icons

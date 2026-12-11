@@ -40,6 +40,8 @@ import { layoutOptions, props, shared, setShared, readTextFile, writeTextFile, e
 import * as edit from "./edit.js";
 // kapten breadcrumb: the bar above the text.
 import * as crumbs from "./breadcrumb.js";
+// kapten mermaid: diagrams in the Markdown preview.
+import * as mermaid from "./mermaid.js";
 import * as diff from "./diff.js";
 import * as remote from "./remote.js";
 import * as fieldKeys from "./fieldkeys.js";
@@ -646,7 +648,9 @@ export default class FileEditor extends View {
     let preview = d.markdownPreview;
     if (preview?.source !== d.text) {
       const links = edit.markdownLinks(d.text);
-      const blocks = d.text.includes("![") && app()?.platform !== "windows" ? scanMarkdownImages(links?.text ?? d.text) : null;
+      const images = d.text.includes("![") && app()?.platform !== "windows" ? scanMarkdownImages(links?.text ?? d.text) : null;
+      // kapten mermaid: each ```mermaid fence is a block of its own.
+      const blocks = mermaid.split(links?.text ?? d.text, images);
       const paths = blocks?.filter(block => block.type === "image").map(block => block.path) ?? [];
       if (!paths.length && preview?.paths.length) closeMedia(d);
       preview = d.markdownPreview = { source: d.text, links, blocks, paths };
@@ -1347,10 +1351,22 @@ export default class FileEditor extends View {
     }
   }
 
+  // kapten refresh: the file read again from its machine, on demand: look() takes what is on
+  // disk when nothing is unsaved, and says the file changed when something is. Diagrams that
+  // failed are tried again and the preview's images read again.
+  refreshFile(d, cx) {
+    d = d?.of ?? d;
+    if (!d || !this.docs.includes(d)) return;
+    mermaid.retry();
+    this.look(d, cx);
+    this.refreshPreview(d, cx, true);
+  }
+
   // A key command (keys.json), or a button here.
   command(name, cx) {
     const side = this.cur, d = this.doc(), f = side.find;
     if (name === "focus") return this.focus();
+    if (name === "refresh") return this.refreshFile(d, cx); // kapten refresh
     // kapten twin: split right / down shows the file on the other side too (the tab menu still moves it).
     if (name === "split-right" || name === "split-down") return d ? this.twin(d, name === "split-down" ? "down" : "right", cx) : undefined;
     if (name === "preview-aside") return this.previewAside(d, cx);
@@ -1702,6 +1718,8 @@ export default class FileEditor extends View {
         const dirty = d.dirty || d.csvEdit?.changed;
         out.push(this.button(t, `fe-save-${k}`, d.saving ? "Saving…" : "Save", hint(dirty ? "Save" : "Nothing to save", "save"), does("save"), { off: !dirty }));
       }
+      // kapten refresh
+      out.push(this.button(t, `fe-refresh-${k}`, svg("mods/kapten-editor/refresh.svg").size(14), hint("Reload the file from disk and redraw the preview", "refresh"), does("refresh"), { off: Boolean((d.of ?? d).looking) }));
     }
     // kapten split-buttons: a second side to the right or below, as the tab menu does; with two
     // sides, the other button puts them the other way. A file shows on one side at a time, so a
@@ -1821,8 +1839,10 @@ export default class FileEditor extends View {
         const width = Math.floor(size.width / (settings().zoom || 1));
         if (width > 0 && width !== tab.markdownWidth) { tab.markdownWidth = width; cx.notify(); }
       })
-      .children(blocks.map(block => {
+      .children(blocks.map((block, i) => {
         if (block.type === "text") return this.markdownText(t, d, tab, links, block).scrollable(false);
+        // kapten mermaid: a diagram, by which one of the document it is.
+        if (block.type === "mermaid") return mermaid.view(t, d, tab, block, blocks.slice(0, i).filter(b => b.type === "mermaid").length);
         const media = mediaFor(d, block.path);
         const label = block.alt || block.path;
         const figure = div().id(`fe-md-figure-${tab.n}-${block.start}`).min_w(0).flex_none();
@@ -2288,6 +2308,9 @@ export default class FileEditor extends View {
       const first = down ? el.h(`${ratio * 100}%`).border_b(1) : el.w(`${ratio * 100}%`).border_r(1);
       return first.flex_none().border_color(t.border);
     };
+    // kapten mermaid: the sides first, so the diagrams they just asked for are started here.
+    const sides = this.sides.map(part);
+    mermaid.kick(cx);
     return div().id("kapten-editor").relative().size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
       .on_size_change((size, cx) => {
@@ -2297,7 +2320,7 @@ export default class FileEditor extends View {
       })
       .on_window_mouse_move((e, cx) => this.pointer(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.released(cx))
-      .child((down ? v_flex() : h_flex()).size_full().min_h(0).items_stretch().children(this.sides.map(part)))
+      .child((down ? v_flex() : h_flex()).size_full().min_h(0).items_stretch().children(sides))
       // The line between the sides, to drag: over them, a few px into the second. Twice
       // pressed, they share the pane evenly.
       .when(two, el => {

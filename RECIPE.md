@@ -93,6 +93,15 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - **Split**: split right / down buttons (the `pane` mod's icons) after Save; with one side they
   show the file on a second side in a twin tab with its own buffer, kept the same as the file's
   tab both ways; with two, they turn the sides.
+- **Refresh**: a button after Save (the `refresh` icon) reads the file again from its machine;
+  nothing watches files. No unsaved edits: the disk's text is taken. Edits: the "changed on
+  disk" notice. The preview's images are read again and failed diagrams retried.
+- **Mermaid**: in the Markdown preview each ```` ```mermaid ```` fence is a block of its own: a
+  Diagram | Code switch (20 px buttons, 11.5 px), then the diagram as a PNG at most the
+  preview's width, or its code. A diagram being typed keeps its last picture at half opacity
+  with "Drawing the diagram…" until it is redrawn, 700 ms after the text stops changing. An
+  error shows "Mermaid: <the parser's message>" and the code; with no browser and no `mmdc`, a
+  note naming both and the code.
 - **Settings → Look**: Pane gaps (off/4/8/12), Sidebar button (rail/hide), Space marks
   (color/letter), Helpers (show/folded), Editor preview font (Interface, Segoe UI, Georgia,
   Geist Mono, JetBrains Mono), text size (13–18) and width (820/1000/1200/full).
@@ -129,6 +138,13 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - `setup.sh`: the one setup: Herdr parts into the Herdr home (`HERDR_APP_HOME`), keys merged
   without replacing the person's, `extras/install-tools.sh` and the Claude Code extras here and,
   with `--on`, on other machines through `hc exec` (the parts packed into one argument).
+- Mermaid: `kapten-editor/mermaid.js` splits the preview's blocks at mermaid fences and keeps
+  the pictures (`data/file-editor-preview/mermaid/<hash>-<d|l>.png` in the Herdr home).
+  `mermaid-render.mjs` (`node`, on the computer running Herdr) draws a batch: one headless run
+  of a Chromium-family browser on a page that loads the bundled `mermaid.min.js` (Mermaid 12.3.0),
+  renders each diagram to SVG, paints it on a canvas at 2× and hands the PNGs back through
+  `--dump-dom`; else `mmdc` ($MERMAID_CLI, `~/.local/share/mermaid-cli`, PATH) one diagram at a
+  time. `$MERMAID_BROWSER` picks the browser.
 - `extras/claude-code`: `statusline.mjs` (usage cache, `herdr.cwd` label) and
   `herdr-plan-ready.sh` (PreToolUse hook on ExitPlanMode).
 
@@ -163,6 +179,10 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - A section folds by `layout.resize` to its heading's px; a `min` above the heading height
   stops it, so each section's `min` is its heading height.
 - `svg()` tints icons; file-type icons need `image()`.
+- Mermaid's default HTML labels are `foreignObject`s, which taint the canvas: the page turns them
+  off (`htmlLabels: false`), so labels are SVG text. The browser runs with its own profile
+  (`--user-data-dir`), so it never joins the person's open browser. Ubuntu's snap Chromium can't
+  read hidden folders: its page goes under `~/snap/chromium/common`.
 - `herdr-app check` writes `gpui-kit.d.ts` and `jsconfig.json` into each mod folder.
 - Herdr adds a mod with link rules (`kapten-links`) to every personal layout.
 - Layout options take two to six fixed choices, so preview fonts and sizes are a short list.
