@@ -26,8 +26,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   - **Files** (weight 1): the folder tree of the focused agent's folder, with file-type icons
     and Git marks; the header names the folder.
   - **Changes** (weight 0.7): "Changes N", the repo's name and a refresh button; then
-    "Staged Changes" and "Changes" groups. Each row: file icon, name, dim folder, and its mark
-    at the right: M (`blocked` color), A or U (`ansi2`), D or ! (`ansi1`).
+    "Staged Changes", "Changes" and "Committed since origin/main" (the branch's base) groups.
+    Each row: file icon, name, dim folder, and its mark at the right: M (`blocked` color),
+    A or U (`ansi2`), D or ! (`ansi1`).
 - Footer, 32 px (`kapten-side`, part `foot`, its copy of the shipped one): machine and settings.
 
 **Work column**:
@@ -62,10 +63,17 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   terminal was in when first seen; kept until the mod reloads, so agents, focus and the editor
   never move it. A click opens the file in the editor; it doesn't reveal the editor's file and
   doesn't tell Go to File where it is.
-- **Changes**: the folder Files shows (shared `kapten-files.where`), read with `git status --porcelain=v1 -z --no-renames` every 3 s (15 s while
+- **Changes**: the folder Files shows (shared `kapten-files.where`), read with `git status --porcelain=v2 --branch -z --no-renames` every 3 s (15 s while
   folded), only while the window is active. Click a row: its diff opens in the Diff panel.
   Hover a row: open the file in the editor, stage (`git add`) or unstage
   (`git restore --staged`). Hover a group: stage all (`git add -A`) or unstage all (`git reset`).
+  **Committed** lists what the branch has committed since it left the default branch
+  (`git merge-base <base> HEAD`, then `git diff --name-status -z --no-renames`; base:
+  `origin/HEAD`, else origin/main, origin/master, main, master). It is read again when HEAD moves
+  (the status's `branch.oid`), on Refresh and once a minute. A click opens the file in the
+  editor, to read it or preview it; a deleted file opens its diff. Hover: Open Changes shows the
+  file's diff over the whole branch (`kapten-diff` source `compare`, base → HEAD). It stays empty
+  on the default branch itself.
 - **Diff panel**: every diff request (Changes, the Git panel, the Files menu, the editor's
   History) opens here instead of splitting the tab. × hides it.
 - **Editor**: one for the whole window; it hides itself when its last file closes. Long lines
