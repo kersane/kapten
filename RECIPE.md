@@ -89,6 +89,12 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   `#` searches the project's. Ranked once
   typing pauses for 300 ms. Rows: kind, name with the matched letters lit, signature, class,
   file:line; Enter opens the editor at the symbol.
+- **Go to File's list**: `rg --files --hidden` (no `.git`), merged with a second
+  `rg --no-ignore-vcs` that skips build and dependency folders (node_modules, bin, obj, dist,
+  build, out, target, vendor, .vs, TestResults, caches, venvs, ...), so folders a repo keeps out of
+  git on purpose (local specs, notes) are listed while build output isn't. A Refresh button in
+  the popup's header, and Ctrl+R / F5 in its field, lists the files again (or reads the
+  symbols again in `@` / `#`), keeping what is typed.
 - **References and definitions**: Shift+F12 in the editor opens a popup of every reference to
   the name at the cursor, grouped by file, each line's text with the name lit; F12 or
   Ctrl+click goes to the definition (one: opened at once; several: the popup). While a
@@ -100,7 +106,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   the file's whole outline from its name, the inside of the last symbol from a trailing `›`.
 - **Split**: split right / down buttons (the `pane` mod's icons) after Save; with one side they
   show the file on a second side in a twin tab with its own buffer, kept the same as the file's
-  tab both ways; with two, they turn the sides.
+  tab both ways; with two, they turn the sides. Closing the file's tab while its twin shows it
+  moves the file's tab (text, unsaved edits) into the twin's place and the twin goes, with no
+  prompt: the file stays open on the other side, as in VS Code.
 - **Refresh**: a button after Save (the `refresh` icon) reads the file again from its machine;
   nothing watches files. No unsaved edits: the disk's text is taken. Edits: the "changed on
   disk" notice. The preview's images are read again and failed diagrams retried.

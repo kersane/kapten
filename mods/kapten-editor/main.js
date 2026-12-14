@@ -976,6 +976,31 @@ export default class FileEditor extends View {
     });
   }
 
+  // kapten twin-keep: `d` leaves its side for its twin's, takes the twin's place in that strip
+  // (and the twin's cursor), and the twin goes. Its page beside, on that side too, comes over to
+  // the side `d` left, as send() does. That side shows the tab after `d`, else the one before.
+  handOver(d, tw) {
+    const from = d.side, to = tw.side, mine = this.of(from), at = mine.indexOf(d);
+    if (from.active === d.id) from.active = (mine[at + 1] ?? mine[at - 1])?.id ?? null;
+    const sel = tw.state?.selected_range();
+    d.side = to; d.temporary = false;
+    this.docs.splice(this.docs.indexOf(d), 1);
+    this.docs.splice(this.docs.indexOf(tw), 1, d);
+    if (to.active === tw.id) to.active = d.id;
+    if (d.pinned) this.place(d);
+    if (sel && d.state) d.state.set_selected_range(sel);
+    const page = this.pageBeside(d);
+    if (page && page.side === to) {
+      page.side = from;
+      this.docs.splice(this.docs.indexOf(page), 1);
+      this.docs.push(page);
+      if (!from.active || from.active === page.id || !this.docs.some(o => o.side === from && o.id === from.active)) from.active = page.id;
+      if (to.active === page.id) to.active = d.id;
+    }
+    tw.state?.release();
+    this.labels = null;
+  }
+
   // Clean tabs close together. Ask about each remaining file before closing it. The files
   // are of one side.
   closeFiles(files, preferred, bulk) {
@@ -987,8 +1012,12 @@ export default class FileEditor extends View {
 
   advanceClose(discard = null) {
     const closing = this.closing;
-    const gone = new Set(closing.files.filter(d => !d.saving && (!d.dirty || d === discard)));
     const was = this.fronts();
+    // kapten twin-keep: a file also shown on the other side stays open there.
+    const kept = closing.files.filter(d => { const tw = this.twinOf(d); return tw && !closing.files.includes(tw); });
+    for (const d of kept) this.handOver(d, this.twinOf(d));
+    closing.files = closing.files.filter(d => !kept.includes(d));
+    const gone = new Set(closing.files.filter(d => !d.saving && (!d.dirty || d === discard)));
     this.drop(gone, closing.back);
     closing.files = closing.files.filter(d => !gone.has(d));
     if (closing.files.length) closing.side.active = closing.files[0].id;

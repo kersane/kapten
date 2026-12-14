@@ -90,6 +90,7 @@ export default class GoToFile extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "up" || c === "down") { this.move(c === "up" ? -1 : 1); cx.notify(); }
+        else if (c === "refresh") { this.refresh(cx); cx.notify(); } // kapten refresh-ignored
       }
     });
     this.load(cx);
@@ -121,13 +122,25 @@ export default class GoToFile extends View {
     return { tab, pane: f?.pane ?? null, cwd: cwd || space?.folder || null, on, file };
   }
 
+  // kapten refresh-ignored: the files listed again (and the folder found again, in case the
+  // agent moved); in "@" / "#" the symbols are read again. What is typed stays.
+  refresh(cx) {
+    if (this.symbols.active(this)) { this.symbols.key = null; return; }
+    this.ix = this.pool = null; this.rows = []; this.total = 0; this.cut = this.more = false;
+    this.poolKey = this.typedKey = null; this.error = null; this.filling = false; this.turn++;
+    this.from = this.where();
+    this.load(cx);
+  }
+
   load(cx) {
     const { cwd, on } = this.from;
     if (!cwd) { this.error = "There is no folder here to list"; return; }
     this.loading = true;
+    const listing = this.listing = (this.listing ?? 0) + 1; // kapten refresh-ignored: a newer one wins
     cx.spawn(async (cx) => {
       let got;
       try { got = await ops.list(cwd, on); } catch (e) { got = { error: String(e?.message ?? e) }; }
+      if (listing !== this.listing) return;
       this.loading = false;
       if (got.error) this.error = got.error;
       else {
@@ -154,9 +167,11 @@ export default class GoToFile extends View {
   // not come leaves the sample, and the machine is asked after all.
   fill(cx, cwd, on) {
     this.filling = true;
+    const listing = this.listing; // kapten refresh-ignored
     cx.spawn(async (cx) => {
       let got;
       try { got = await ops.list(cwd, on, [], true); } catch (e) { got = { error: String(e?.message ?? e) }; }
+      if (listing !== this.listing) return;
       this.filling = false;
       if (!got.error && !got.cut) {
         this.ix = this.pool = match.index(got.paths); this.poolKey = null;
@@ -352,6 +367,11 @@ export default class GoToFile extends View {
       .child(h_flex().items_center().gap(8)
         .child(div().flex_none().text_size(15).font_semibold().text_color(t.foreground).child(this.symbols.active(this) ? this.symbols.title(this) : "Go to File"))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(name))
+        // kapten refresh-ignored
+        .child(h_flex().id("gtf-refresh").flex_none().size(22).items_center().justify_center().rounded(5).cursor_pointer().text_color(t.dim)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(this.symbols.active(this) ? "Read the symbols again (Ctrl+R)" : "List the files again (Ctrl+R)")
+          .on_click((_e, cx) => { this.refresh(cx); this.input.focus(); cx.notify(); })
+          .child(svg("mods/kapten-go-to-file/refresh.svg").size(13)))
         .child(div().id("gtf-esc").flex_none().px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close()).child("Esc")))
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
         .child(svg("mods/workspace-chrome/search.svg").size(15).flex_none().text_color(t.dim))

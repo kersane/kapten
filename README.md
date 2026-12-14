@@ -177,6 +177,10 @@ The editor, Files, Search and Go to File have more keys in `keys.json` (`mod:kap
 sections): Ctrl+S, Ctrl+F, Ctrl+W and the rest, as in VS Code. Files follows the editor: the
 file you switch to is opened up to in the tree.
 
+Go to File also lists files git ignores (a repo's local specs or notes), but not build or
+dependency output (node_modules, bin, obj, dist, ...). Its Refresh button, or Ctrl+R / F5 in
+its field, lists the files again.
+
 ### Two Files panels
 
 - **Files** in the sidebar shows where the agent you look at works now, and moves with it from
@@ -201,7 +205,7 @@ file you switch to is opened up to in the tree.
   or below, in a view of its own (cursor, scroll) that follows every edit made in either. Split
   already, the buttons turn the two sides. A tab's menu also has Open to the Side, and Split
   Right / Down to move a tab across. Two sides at most; the second view of a file is not kept
-  across restarts.
+  across restarts. Closing a file on one side while it is open on the other keeps it open there.
 - **Refresh** (after Save) reads the file again from disk; nothing watches files. With no
   unsaved edits the editor takes what is on disk; with some, it says the file changed instead of
   replacing them. The preview's images are read again and failed diagrams drawn again.

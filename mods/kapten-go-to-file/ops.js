@@ -19,8 +19,8 @@ const RECENT = "kapten-go-to-file.recent";
 // How many are kept for a project, and for how many projects.
 const PER = 12, PROJECTS = 40;
 
-// The project's files, as ripgrep lists them: all but what git ignores and git's own folder,
-// dotfiles too. That is what the Search panel searches.
+// The project's files, as ripgrep lists them: all but git's own folder, dotfiles too, and also
+// what git ignores except build and dependency output (kapten refresh-ignored). That is what the Search panel searches.
 //   $1: the most lines, $2: the most bytes, $3: a pattern for high-priority remote matches,
 //   $4: the bytes of a sample, or nothing. The rest: patterns, each of which a path must match
 //   (match.pattern()). A word typed is only ever one of these arguments, never part of this text.
@@ -54,7 +54,12 @@ sample() {
     END { printf "kapten-go-to-file:all %d %d\\n", NR, bytes | "cat 1>&2" }
   '
 }
-{ printf '%s\\n%s\\n' "$top" "$pre"; rg --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null | narrow "$@" | take | order | sample; echo; } | head -c "$c"`;
+# kapten refresh-ignored: what git ignores too, but not build or dependency output.
+files() {
+  rg --files --hidden --glob '!.git' --path-separator / ./ 2>/dev/null
+  rg --files --hidden --no-ignore-vcs --glob '!.git' --glob '!node_modules' --glob '!bin' --glob '!obj' --glob '!dist' --glob '!build' --glob '!out' --glob '!target' --glob '!vendor' --glob '!.vs' --glob '!.idea' --glob '!coverage' --glob '!TestResults' --glob '!.next' --glob '!.nuxt' --glob '!.svelte-kit' --glob '!.angular' --glob '!.turbo' --glob '!.nx' --glob '!.parcel-cache' --glob '!.cache' --glob '!__pycache__' --glob '!.venv' --glob '!venv' --glob '!.tox' --glob '!.pytest_cache' --glob '!.mypy_cache' --glob '!.ruff_cache' --glob '!.gradle' --glob '!.dart_tool' --glob '!.terraform' --glob '!Pods' --glob '!DerivedData' --glob '!.pnpm-store' --glob '!.yarn' --path-separator / ./ 2>/dev/null
+}
+{ printf '%s\\n%s\\n' "$top" "$pre"; files | LC_ALL=C sort -u | narrow "$@" | take | order | sample; echo; } | head -c "$c"`;
 
 // Whether the whole list, of `all` bytes, is worth fetching after a sample of `got` bytes
 // that took `ms`. The sample's time is mostly the round trip on a fast link, so this takes
