@@ -23,6 +23,10 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   - **Agents** (weight 1, count in the heading): each agent with its status, title, time and,
     when its shell moved into a subfolder, a dim `› sub/folder` chip (11.5 px, up to 110 px).
     Below, the space's past Claude sessions, with archive and delete.
+    A click resumes one (`claude --resume`) in a new tab. A session whose folder is gone (a removed
+    worktree, or a transcript copied from another machine) resumes in an existing folder whose
+    Claude project folder is the transcript's (worktrees sharing one session folder by a link),
+    the one used last; with none, a warning says so instead of starting a shell in a missing folder.
   - **Files** (weight 1): the folder tree of the focused agent's folder, with file-type icons
     and Git marks; the header names the folder.
   - **Changes** (weight 0.7): "Changes N", the repo's name and a refresh button; then
