@@ -64,28 +64,44 @@ function diffDock() {
   return find(layout());
 }
 
-// `git status --porcelain=v1 -z` (no renames): each entry "XY path". X is the index's change,
-// Y the working tree's; "??" is untracked; U on either side (or AA, DD) is a conflict.
+// `git status --porcelain=v2 --branch -z` (no renames). "# branch.oid <sha>" names HEAD (for the
+// Committed group); "1 XY sub mH mI mW hH hI path" is a change, X the index's and Y the working
+// tree's ("." = none); "u ..." (10 fields, then the path) is a conflict; "? path" is untracked.
+const after = (s, n) => { let i = 0; for (let k = 0; k < n; k++) i = s.indexOf(" ", i) + 1; return s.slice(i); };
+const byPath = (a, b) => a.path.localeCompare(b.path);
 function parse(out) {
-  const staged = [], changes = [];
+  const staged = [], changes = []; let head = null;
   for (const entry of out.split("\0")) {
-    if (entry.length < 4) continue;
-    const x = entry[0], y = entry[1], path = entry.slice(3);
-    if (x === "!") continue;
-    if (x === "?") { changes.push({ path, mark: "U" }); continue; }
-    if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) { changes.push({ path, mark: "!" }); continue; }
-    if (x !== " ") staged.push({ path, mark: x === "T" ? "M" : x });
-    if (y !== " ") changes.push({ path, mark: y === "T" ? "M" : y });
+    if (entry.startsWith("# branch.oid ")) { const v = entry.slice(13).trim(); head = /^[0-9a-f]{40,64}$/.test(v) ? v : null; continue; }
+    if (entry.length < 3 || entry[0] === "#" || entry[0] === "!") continue;
+    if (entry[0] === "?") { changes.push({ path: entry.slice(2), mark: "U" }); continue; }
+    if (entry[0] === "u") { changes.push({ path: after(entry, 10), mark: "!" }); continue; }
+    if (entry[0] !== "1") continue; // "2" is a rename, and renames are off
+    const x = entry[2], y = entry[3], path = after(entry, 8);
+    if (x !== ".") staged.push({ path, mark: x === "T" ? "M" : x });
+    if (y !== ".") changes.push({ path, mark: y === "T" ? "M" : y });
   }
-  const byPath = (a, b) => a.path.localeCompare(b.path);
-  return { staged: staged.sort(byPath), changes: changes.sort(byPath) };
+  return { staged: staged.sort(byPath), changes: changes.sort(byPath), head };
+}
+
+// `git diff --name-status -z --no-renames`: "M\0path\0A\0path\0...".
+function parseNames(out) {
+  const files = [], parts = out.split("\0");
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const mark = parts[i][0], path = parts[i + 1];
+    if (mark && path) files.push({ path, mark: mark === "T" ? "M" : mark });
+  }
+  return files.sort(byPath);
 }
 
 export class Changes extends View {
   init(_props, cx) {
     this.key = null; this.root = null; this.on = null; this.cwd = null;
     this.staged = []; this.changes = []; this.error = null; this.loaded = false;
-    this.closed = { staged: false, changes: false }; // the groups folded by hand
+    // kapten committed: what this branch committed since it left the default branch.
+    this.committed = null; // { base, from, to, files } or null
+    this.committedKey = null; this.committedAt = 0; this.baseRef = null;
+    this.closed = { staged: false, changes: false, committed: false }; // the groups folded by hand
     this.hovered = null; this.selected = null; this.busy = false; this.nextAt = 0;
     if (checking()) return;
     cx.timer.every(700, (cx) => this.tick(cx));
@@ -102,12 +118,43 @@ export class Changes extends View {
     if (moved) {
       this.key = key; this.cwd = at.cwd; this.on = at.on ?? null; this.root = null;
       this.staged = []; this.changes = []; this.error = null; this.loaded = false; this.selected = null;
+      this.committed = null; this.committedKey = null; this.baseRef = null;
       cx.notify();
     }
     this.load(cx);
   }
 
-  load(cx) {
+  // The default branch a branch is measured against: origin's HEAD, else origin/main or master,
+  // else a local main or master.
+  async findBase(root, on) {
+    const git = (args) => exec("git", args, { cwd: root, on }).catch(() => ({ code: 1, stdout: "" }));
+    const head = await git(["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+    if (head.code === 0 && head.stdout.trim() && head.stdout.trim() !== "origin/HEAD") return head.stdout.trim();
+    for (const ref of ["origin/main", "origin/master", "main", "master"])
+      if ((await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0) return ref;
+    return null;
+  }
+
+  // Read again when HEAD moves, on Refresh, and once a minute (a fetch moves the base).
+  async loadCommitted(key, root, on, head, force) {
+    const at = `${root}|${head}`;
+    if (!force && at === this.committedKey && Date.now() - this.committedAt < 60000) return;
+    this.committedKey = at; this.committedAt = Date.now();
+    if (!head) { this.committed = null; return; }
+    const git = (args) => exec("git", args, { cwd: root, on }).catch(() => ({ code: 1, stdout: "" }));
+    if (!this.baseRef || force) this.baseRef = await this.findBase(root, on);
+    if (key !== this.key) return;
+    if (!this.baseRef) { this.committed = null; return; }
+    const mb = await git(["merge-base", this.baseRef, head]);
+    if (key !== this.key) return;
+    const from = mb.code === 0 ? mb.stdout.trim() : null;
+    if (!from || from === head) { this.committed = { base: this.baseRef, from, to: head, files: [] }; return; }
+    const names = await git(["-c", "core.quotepath=false", "diff", "--name-status", "-z", "--no-renames", from, head]);
+    if (key !== this.key) return;
+    this.committed = { base: this.baseRef, from, to: head, files: names.code === 0 ? parseNames(names.stdout) : [] };
+  }
+
+  load(cx, force = false) {
     const key = this.key, cwd = this.cwd, on = this.on;
     this.busy = true;
     cx.spawn(async (cx) => {
@@ -120,10 +167,12 @@ export class Changes extends View {
           this.root = top.stdout.trim();
         }
         const st = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false",
-          "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], { cwd: this.root, on });
+          "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"], { cwd: this.root, on });
         if (key !== this.key) return;
         if (st.code !== 0) { this.error = st.stderr.trim() || "git status failed"; return; }
-        Object.assign(this, parse(st.stdout), { error: null, loaded: true });
+        const { staged, changes, head } = parse(st.stdout);
+        Object.assign(this, { staged, changes, error: null, loaded: true });
+        await this.loadCommitted(key, this.root, on, head, force);
       } catch (e) {
         if (key === this.key) this.error = String(e?.message ?? e);
       } finally {
@@ -162,6 +211,22 @@ export class Changes extends View {
     else run("pane.split", { pane: beside.pane, direction: "right", mod: "kapten-diff", props: { tab } });
   }
 
+  // A committed file's change over the whole branch: base (where it left) → HEAD.
+  diffCommitted(f) {
+    const c = this.committed, at = focused(), tab = at?.tab;
+    if (!c?.from || !tab || !this.root) return;
+    this.selected = `committed:${f.path}`;
+    const here = panes().filter(p => p.tab === tab), there = here.find(p => p.mod === "kapten-diff");
+    const beside = here.find(p => p.pane === at.pane && !p.mod) ?? here.find(p => p.terminal) ?? here[0];
+    if (!there && !beside) return;
+    setShared("kapten-diff.open", { tab, on: this.on, at: Date.now(), root: this.root, path: f.path,
+      source: { kind: "compare", from: c.from, to: c.to, title: `Committed since ${c.base}`, sub: `${c.from.slice(0, 7)} → ${c.to.slice(0, 7)}` } });
+    const dock = diffDock();
+    if (dock) run("layout.show", { id: dock });
+    else if (there) run("pane.focus", { pane: there.pane });
+    else run("pane.split", { pane: beside.pane, direction: "right", mod: "kapten-diff", props: { tab } });
+  }
+
   edit(f) {
     const tab = focused()?.tab;
     if (!tab || !this.root) return;
@@ -182,24 +247,43 @@ export class Changes extends View {
   }
 
   row(t, f, group, dark) {
-    const id = `${group}:${f.path}`, over = this.hovered === id;
+    const id = `${group}:${f.path}`, over = this.hovered === id, committed = group === "committed", gone = f.mark === "D";
     const slash = f.path.lastIndexOf("/"), name = f.path.slice(slash + 1), dir = slash > 0 ? f.path.slice(0, slash) : "";
+    // A committed file opens in the editor (to read it, or its preview); a deleted one has only its diff.
+    const click = committed ? (gone ? () => this.diffCommitted(f) : () => { this.selected = id; this.edit(f); }) : () => this.diff(f, group);
     return h_flex().id(`row-${id}`).h(24).flex_none().pl(22).pr(8).gap(6).items_center().rounded(5).cursor_pointer()
       .when(this.selected === id, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover))
-      .tooltip(`${f.path} · ${{ M: "Modified", A: "Added", D: "Deleted", U: "Untracked", "!": "Conflict", R: "Renamed", C: "Copied" }[f.mark] ?? f.mark}`)
+      .tooltip(`${f.path} · ${{ M: "Modified", A: "Added", D: "Deleted", U: "Untracked", "!": "Conflict", R: "Renamed", C: "Copied" }[f.mark] ?? f.mark}${committed ? (gone ? " · click for its diff" : " · click to open") : ""}`)
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
-      .on_click((_e, cx) => { this.diff(f, group); cx.notify(); })
+      .on_click((_e, cx) => { click(); cx.notify(); })
       .child(image(fileIcon(name, null, dark)).size(15).flex_none())
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().flex_none().max_w(160).truncate().text_color(f.mark === "D" ? t.muted : t.foreground).when(f.mark === "D", el => el.line_through()).child(name))
+        .child(div().flex_none().max_w(160).truncate().text_color(gone ? t.muted : t.foreground).when(gone, el => el.line_through()).child(name))
         .when(Boolean(dir), el => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(dir))))
-      .when(over, el => el
+      .when(over && committed, el => el
+        .child(this.button(t, `diff-${id}`, "diff", `Open Changes (since ${this.committed?.base ?? "the base"})`, () => this.diffCommitted(f))))
+      .when(over && !committed, el => el
         .child(this.button(t, `open-${id}`, "file-text", "Open File", () => this.edit(f)))
         .child(group === "staged"
           ? this.button(t, `unstage-${id}`, "minus", "Unstage Changes", (cx) => this.git(["restore", "--staged", "--", f.path], cx))
           : this.button(t, `stage-${id}`, "plus", "Stage Changes", (cx) => this.git(["add", "--", f.path], cx))))
       .child(div().w(12).flex_none().text_size(11.5).font_medium().text_color(this.markColor(t, f.mark)).child(f.mark));
+  }
+
+  committedGroup(t, dark) {
+    const c = this.committed, files = c?.files ?? [];
+    if (!files.length) return [];
+    const closed = this.closed.committed;
+    const head = h_flex().id("group-committed").h(24).flex_none().px(6).gap(4).items_center().rounded(5).cursor_pointer()
+      .text_size(11.5).font_medium().text_color(t.muted).hover(s => s.bg(t.hover))
+      .tooltip(`Files this branch changed since it left ${c.base} (${c.from.slice(0, 7)} → ${c.to.slice(0, 7)}). Click a file to open it.`)
+      .on_click((_e, cx) => { this.closed.committed = !closed; cx.notify(); })
+      .child(svg(`mods/workspace-chrome/chevron-${closed ? "right" : "down"}.svg`).size(12).flex_none())
+      .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(div().flex_none().child("Committed"))
+        .child(div().min_w(0).truncate().font_normal().text_color(t.dim).child(`since ${c.base}`)))
+      .child(h_flex().h(16).min_w(16).px(4).rounded(8).bg(t.raised).text_size(10.5).text_color(t.muted).items_center().justify_center().child(String(files.length)));
+    return [head, ...(closed ? [] : files.slice(0, MOST).map(f => this.row(t, f, "committed", dark)))];
   }
 
   group(t, id, label, files, dark) {
@@ -224,17 +308,19 @@ export class Changes extends View {
     const repo = this.root?.split("/").pop() ?? "";
     const title = h_flex().gap(6).items_center().child(div().font_medium().text_color(t.foreground).child("Changes"))
       .when(count > 0, el => el.child(div().text_color(t.dim).child(String(count))));
+    const committed = this.committed?.files?.length ?? 0;
     const empty = !this.loaded ? (this.error ?? (this.cwd ? "Reading…" : "No folder"))
-      : this.error ?? (count === 0 ? "No changes" : null);
+      : this.error ?? (count === 0 ? (committed ? "No uncommitted changes" : "No changes") : null);
     return v_flex().size_full().min_h(0).text_size(12.5)
       .child(h_flex().id("changes-head").h(HEAD).flex_none().pl(10).pr(8).gap(6).items_center().text_size(12.5).text_color(t.muted)
         .child(foldTitle(t, node, HEAD, title, "fold-changes"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.dim).child(repo))
-        .child(this.button(t, "changes-refresh", "refresh", "Refresh", (cx) => { this.nextAt = 0; if (!this.busy) this.load(cx); })))
+        .child(this.button(t, "changes-refresh", "refresh", "Refresh", (cx) => { this.nextAt = 0; if (!this.busy) this.load(cx, true); })))
       .child(v_flex().id("changes-list").flex_1().min_h(0).px(5).pb(6).overflow_y_scrollbar()
         .when(Boolean(empty), el => el.child(div().px(10).py(4).text_size(12).text_color(t.dim).child(empty)))
         .children(this.group(t, "staged", "Staged Changes", this.staged, dark))
         .children(this.group(t, "changes", "Changes", this.changes, dark))
-        .when(count > MOST, el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${MOST} of each group`))));
+        .children(this.committedGroup(t, dark))
+        .when(count > MOST || committed > MOST, el => el.child(div().px(10).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${MOST} of each group`))));
   }
 }
