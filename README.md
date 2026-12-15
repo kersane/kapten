@@ -186,8 +186,9 @@ its field, lists the files again.
 - **Files** in the sidebar shows where the agent you look at works now, and moves with it from
   worktree to worktree. Changes, under it, is the same mod (`kapten-files`, props
   `part: "changes"`), so the two always show the same folder. Below the uncommitted groups,
-  **Committed** lists the files the branch has committed since it left the default branch, so
-  an agent's work stays in reach after it commits: a click opens the file in the editor, and
+  **Committed** lists the files the branch has committed since it left the default branch (or
+  the feature branch it was built on, for a stacked branch), so an agent's work stays in reach
+  after it commits: a click opens the file in the editor, and
   Open Changes (on hover) shows its diff over the whole branch.
 - **Project Files** (`kapten-project-files`), on the right with the Git panel, opens from the
   tab bar's Files button. It shows the space's own folder and stays there: the agent, the focus

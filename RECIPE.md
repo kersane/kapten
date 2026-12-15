@@ -73,7 +73,11 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   (`git restore --staged`). Hover a group: stage all (`git add -A`) or unstage all (`git reset`).
   **Committed** lists what the branch has committed since it left the default branch
   (`git merge-base <base> HEAD`, then `git diff --name-status -z --no-renames`; base:
-  `origin/HEAD`, else origin/main, origin/master, main, master). It is read again when HEAD moves
+  `origin/HEAD`, else origin/main, origin/master, main, master). A stacked branch is measured
+  from the branch it was built on instead: the local or origin branch nearest HEAD on HEAD's
+  first-parent line since that merge-base (`git rev-list --first-parent`, `git for-each-ref
+  --merged HEAD`), skipping its own branch, its upstream and `*/HEAD`; first-parent only, so a
+  branch merged into this one is never taken for its start. It is read again when HEAD moves
   (the status's `branch.oid`), on Refresh and once a minute. A click opens the file in the
   editor, to read it or preview it; a deleted file opens its diff. Hover: Open Changes shows the
   file's diff over the whole branch (`kapten-diff` source `compare`, base → HEAD). It stays empty

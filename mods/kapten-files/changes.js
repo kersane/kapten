@@ -64,15 +64,17 @@ function diffDock() {
   return find(layout());
 }
 
-// `git status --porcelain=v2 --branch -z` (no renames). "# branch.oid <sha>" names HEAD (for the
-// Committed group); "1 XY sub mH mI mW hH hI path" is a change, X the index's and Y the working
+// `git status --porcelain=v2 --branch -z` (no renames). "# branch.oid <sha>" names HEAD, and
+// "# branch.head" / "# branch.upstream" its branch and upstream (for the Committed group); "1 XY sub mH mI mW hH hI path" is a change, X the index's and Y the working
 // tree's ("." = none); "u ..." (10 fields, then the path) is a conflict; "? path" is untracked.
 const after = (s, n) => { let i = 0; for (let k = 0; k < n; k++) i = s.indexOf(" ", i) + 1; return s.slice(i); };
 const byPath = (a, b) => a.path.localeCompare(b.path);
 function parse(out) {
-  const staged = [], changes = []; let head = null;
+  const staged = [], changes = []; let head = null, branch = null, upstream = null;
   for (const entry of out.split("\0")) {
     if (entry.startsWith("# branch.oid ")) { const v = entry.slice(13).trim(); head = /^[0-9a-f]{40,64}$/.test(v) ? v : null; continue; }
+    if (entry.startsWith("# branch.head ")) { const v = entry.slice(14).trim(); branch = v === "(detached)" ? null : v; continue; }
+    if (entry.startsWith("# branch.upstream ")) { upstream = entry.slice(18).trim() || null; continue; }
     if (entry.length < 3 || entry[0] === "#" || entry[0] === "!") continue;
     if (entry[0] === "?") { changes.push({ path: entry.slice(2), mark: "U" }); continue; }
     if (entry[0] === "u") { changes.push({ path: after(entry, 10), mark: "!" }); continue; }
@@ -81,7 +83,7 @@ function parse(out) {
     if (x !== ".") staged.push({ path, mark: x === "T" ? "M" : x });
     if (y !== ".") changes.push({ path, mark: y === "T" ? "M" : y });
   }
-  return { staged: staged.sort(byPath), changes: changes.sort(byPath), head };
+  return { staged: staged.sort(byPath), changes: changes.sort(byPath), head, branch, upstream };
 }
 
 // `git diff --name-status -z --no-renames`: "M\0path\0A\0path\0...".
@@ -135,8 +137,31 @@ export class Changes extends View {
     return null;
   }
 
+  // A branch built on another feature branch (stacked) is measured from that branch, not from the
+  // default one: the local or origin branch nearest HEAD on HEAD's first-parent line since it left
+  // the default branch. Only that line counts, so a branch merged in (a PR into this branch) isn't
+  // taken for where it started. Its own branch, its upstream and any branch at HEAD don't count.
+  // Returns { name, oid } or null.
+  async nearest(git, from, head, own) {
+    const line = await git(["rev-list", "--first-parent", `${from}..${head}`]);
+    if (line.code !== 0) return null;
+    const at = new Map(line.stdout.split("\n").filter(Boolean).map((oid, i) => [oid, i]));
+    const r = await git(["for-each-ref", "--merged", head, "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes"]);
+    if (r.code !== 0) return null;
+    let best = null;
+    for (const l of r.stdout.split("\n")) {
+      const [oid, ref] = l.trim().split(" ");
+      if (!oid || !ref || oid === head || !at.has(oid) || /^refs\/remotes\/[^/]+\/HEAD$/.test(ref)) continue;
+      const name = ref.replace(/^refs\/(heads|remotes)\//, "");
+      if (own.has(name)) continue;
+      if (!best || at.get(oid) < best.i || (at.get(oid) === best.i && ref.startsWith("refs/heads/") && !best.local))
+        best = { name, oid, i: at.get(oid), local: ref.startsWith("refs/heads/") };
+    }
+    return best;
+  }
+
   // Read again when HEAD moves, on Refresh, and once a minute (a fetch moves the base).
-  async loadCommitted(key, root, on, head, force) {
+  async loadCommitted(key, root, on, head, force, branch, upstream) {
     const at = `${root}|${head}`;
     if (!force && at === this.committedKey && Date.now() - this.committedAt < 60000) return;
     this.committedKey = at; this.committedAt = Date.now();
@@ -147,11 +172,15 @@ export class Changes extends View {
     if (!this.baseRef) { this.committed = null; return; }
     const mb = await git(["merge-base", this.baseRef, head]);
     if (key !== this.key) return;
-    const from = mb.code === 0 ? mb.stdout.trim() : null;
-    if (!from || from === head) { this.committed = { base: this.baseRef, from, to: head, files: [] }; return; }
+    let from = mb.code === 0 ? mb.stdout.trim() : null, base = this.baseRef;
+    if (!from || from === head) { this.committed = { base, from, to: head, files: [] }; return; }
+    const own = new Set([branch, upstream, branch && `origin/${branch}`].filter(Boolean));
+    const near = await this.nearest(git, from, head, own);
+    if (key !== this.key) return;
+    if (near && near.oid !== from) { base = near.name; from = near.oid; }
     const names = await git(["-c", "core.quotepath=false", "diff", "--name-status", "-z", "--no-renames", from, head]);
     if (key !== this.key) return;
-    this.committed = { base: this.baseRef, from, to: head, files: names.code === 0 ? parseNames(names.stdout) : [] };
+    this.committed = { base, from, to: head, files: names.code === 0 ? parseNames(names.stdout) : [] };
   }
 
   load(cx, force = false) {
@@ -170,9 +199,9 @@ export class Changes extends View {
           "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"], { cwd: this.root, on });
         if (key !== this.key) return;
         if (st.code !== 0) { this.error = st.stderr.trim() || "git status failed"; return; }
-        const { staged, changes, head } = parse(st.stdout);
+        const { staged, changes, head, branch, upstream } = parse(st.stdout);
         Object.assign(this, { staged, changes, error: null, loaded: true });
-        await this.loadCommitted(key, this.root, on, head, force);
+        await this.loadCommitted(key, this.root, on, head, force, branch, upstream);
       } catch (e) {
         if (key === this.key) this.error = String(e?.message ?? e);
       } finally {
