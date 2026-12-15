@@ -230,6 +230,27 @@ for mtime, size, f in found:
                 "pr": s["pr"], "prompts": s["prompts"], "started": s["started"], "live": live.get(sid),
                 "archived": archived.get(sid)})
 
+# Where to resume a session whose folder is gone (a removed worktree). `claude --resume ID` finds the
+# transcript only through the Claude project folder of the folder it starts in, so the stand-in is a
+# folder that exists and whose project folder is the transcript's (worktrees that share one session
+# folder by a link): "resume" names it, "gone" says the folder is gone; neither when it still exists.
+def project_of(folder):
+    return os.path.realpath(os.path.join(projects, re.sub(r"[^a-zA-Z0-9]", "-", folder)))
+
+stand_ins, tried = {}, set()
+for s in out:  # newest first: the folder worked in last stands in
+    cwd = s["cwd"]
+    if not cwd or cwd in tried:
+        continue
+    tried.add(cwd)
+    p = project_of(cwd)
+    if os.path.isdir(cwd) and os.path.isdir(p):
+        stand_ins.setdefault(os.path.normcase(p), cwd)
+for s in out:
+    if s["cwd"] and not os.path.isdir(s["cwd"]):
+        s["gone"] = True
+        s["resume"] = stand_ins.get(os.path.normcase(os.path.dirname(s["file"])))
+
 try:
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     tmp = cache_path + ".tmp"

@@ -114,7 +114,7 @@ export class SessionList {
 
   // The space to resume in: one already working in the session's folder, else the shown
   // one if it is on the same machine; null means a new space there.
-  targetSpace(s) {
+  targetSpace(s, folder = s.cwd) {
     const m = this.machine();
     const all = spaces().filter((sp) => (sp.machine ?? null) === m);
     const home = this.data[this.machineKey()]?.home;
@@ -123,7 +123,7 @@ export class SessionList {
     const matches = new Set();
     for (const p of panes()) {
       const sp = spaceOfTab.get(p.tab);
-      if (sp && p.cwd && p.cwd !== home && (under(p.cwd, s.cwd) || under(s.cwd, p.cwd))) matches.add(sp);
+      if (sp && p.cwd && p.cwd !== home && (under(p.cwd, folder) || under(folder, p.cwd))) matches.add(sp);
     }
     const shown = all.find((sp) => sp.active);
     if (shown && matches.has(shown)) return shown;
@@ -137,11 +137,18 @@ export class SessionList {
       if (addr && terminals().some((t) => t.address === addr)) return run("terminal.peek", { terminal: addr });
       return notify({ title: "Already running", body: `${oneLine(s.title)} is open outside Herdr (pid ${s.live.pid}). Fork it to continue here.`, level: "warning" });
     }
+    // Its folder is gone (a removed worktree): it resumes in a folder that shares its Claude
+    // session folder (scan.py's `resume`), as Claude finds a session only through the folder it
+    // starts in. With none, a shell couldn't start there and Claude wouldn't find it: say so.
+    const folder = s.gone ? s.resume : s.cwd;
+    if (s.gone && !folder) {
+      return notify({ title: "Its folder is gone", body: `${s.cwd} no longer exists, and no other folder here shares its Claude sessions. Recreate the folder (or its worktree) to resume it.`, level: "warning" });
+    }
     if (s.archived && !fork) this.act(s, "unarchive", cx);
     const argv = ["claude", "--resume", s.id, ...(fork ? ["--fork-session"] : [])];
-    const sp = this.targetSpace(s);
-    if (sp) run("tab.new", { space: sp.id, folder: s.cwd ?? undefined, argv });
-    else run("space.new", { machine: this.machine() ?? "", folder: s.cwd ?? undefined, argv });
+    const sp = this.targetSpace(s, folder);
+    if (sp) run("tab.new", { space: sp.id, folder: folder ?? undefined, argv });
+    else run("space.new", { machine: this.machine() ?? "", folder: folder ?? undefined, argv });
   }
 
   // archive | unarchive | delete. Archiving shows at once; a delete waits for the machine.
@@ -172,7 +179,9 @@ export class SessionList {
     const inHerdr = new Set(agents().map((a) => a.address));
     const roots = this.scope === "space" ? this.spaceRoots(d.home) : null;
     const rows = d.sessions.filter((s) => !(s.live && inHerdr.has(this.address(s)))
-      && (!roots || roots.some((r) => under(s.cwd, r) || under(r, s.cwd))));
+      // A session whose folder is gone (a removed worktree, or one copied from another machine)
+      // counts where it resumes.
+      && (!roots || roots.some((r) => { const f = s.gone && s.resume ? s.resume : s.cwd; return under(f, r) || under(r, f); })));
     const out = [];
     for (const s of rows.filter((s) => !s.archived || s.live)) {
       const g = s.live ? "Running elsewhere" : dateGroup(s.mtime);
@@ -197,7 +206,7 @@ export class SessionList {
     const hovered = this.hovered === s.id && !busy;
     const confirming = this.confirmDelete === s.id;
     const tip = hidden() ? alias.title(oneLine(s.title)) : [oneLine(s.title), s.last && s.last !== s.title ? `› ${oneLine(s.last).slice(0, 160)}` : null,
-      [tilde(s.cwd, home), s.branch && s.branch !== "HEAD" ? `⎇ ${s.branch}` : null, s.pr?.number ? `#${s.pr.number}` : null,
+      [tilde(s.cwd, home) + (s.gone ? (s.resume ? ` (gone: resumes in ${tilde(s.resume, home)})` : " (gone)") : ""), s.branch && s.branch !== "HEAD" ? `⎇ ${s.branch}` : null, s.pr?.number ? `#${s.pr.number}` : null,
         `${s.prompts} prompt${s.prompts === 1 ? "" : "s"}`].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
     return h_flex().id(`session-${s.id}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
       .when(busy, (el) => el.opacity(0.5))

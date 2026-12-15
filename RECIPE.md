@@ -23,6 +23,10 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   - **Agents** (weight 1, count in the heading): each agent with its status, title, time and,
     when its shell moved into a subfolder, a dim `› sub/folder` chip (11.5 px, up to 110 px).
     Below, the space's past Claude sessions, with archive and delete.
+    A click resumes one (`claude --resume`) in a new tab. A session whose folder is gone (a removed
+    worktree, or a transcript copied from another machine) resumes in an existing folder whose
+    Claude project folder is the transcript's (worktrees sharing one session folder by a link),
+    the one used last; with none, a warning says so instead of starting a shell in a missing folder.
   - **Files** (weight 1): the folder tree of the focused agent's folder, with file-type icons
     and Git marks; the header names the folder.
   - **Changes** (weight 0.7): "Changes N", the repo's name and a refresh button; then
@@ -69,7 +73,11 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   (`git restore --staged`). Hover a group: stage all (`git add -A`) or unstage all (`git reset`).
   **Committed** lists what the branch has committed since it left the default branch
   (`git merge-base <base> HEAD`, then `git diff --name-status -z --no-renames`; base:
-  `origin/HEAD`, else origin/main, origin/master, main, master). It is read again when HEAD moves
+  `origin/HEAD`, else origin/main, origin/master, main, master). A stacked branch is measured
+  from the branch it was built on instead: the local or origin branch nearest HEAD on HEAD's
+  first-parent line since that merge-base (`git rev-list --first-parent`, `git for-each-ref
+  --merged HEAD`), skipping its own branch, its upstream and `*/HEAD`; first-parent only, so a
+  branch merged into this one is never taken for its start. It is read again when HEAD moves
   (the status's `branch.oid`), on Refresh and once a minute. A click opens the file in the
   editor, to read it or preview it; a deleted file opens its diff. Hover: Open Changes shows the
   file's diff over the whole branch (`kapten-diff` source `compare`, base → HEAD). It stays empty
@@ -89,6 +97,12 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   `#` searches the project's. Ranked once
   typing pauses for 300 ms. Rows: kind, name with the matched letters lit, signature, class,
   file:line; Enter opens the editor at the symbol.
+- **Go to File's list**: `rg --files --hidden` (no `.git`), merged with a second
+  `rg --no-ignore-vcs` that skips build and dependency folders (node_modules, bin, obj, dist,
+  build, out, target, vendor, .vs, TestResults, caches, venvs, ...), so folders a repo keeps out of
+  git on purpose (local specs, notes) are listed while build output isn't. A Refresh button in
+  the popup's header, and Ctrl+R / F5 in its field, lists the files again (or reads the
+  symbols again in `@` / `#`), keeping what is typed.
 - **References and definitions**: Shift+F12 in the editor opens a popup of every reference to
   the name at the cursor, grouped by file, each line's text with the name lit; F12 or
   Ctrl+click goes to the definition (one: opened at once; several: the popup). While a
@@ -100,7 +114,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
   the file's whole outline from its name, the inside of the last symbol from a trailing `›`.
 - **Split**: split right / down buttons (the `pane` mod's icons) after Save; with one side they
   show the file on a second side in a twin tab with its own buffer, kept the same as the file's
-  tab both ways; with two, they turn the sides.
+  tab both ways; with two, they turn the sides. Closing the file's tab while its twin shows it
+  moves the file's tab (text, unsaved edits) into the twin's place and the twin goes, with no
+  prompt: the file stays open on the other side, as in VS Code.
 - **Refresh**: a button after Save (the `refresh` icon) reads the file again from its machine;
   nothing watches files. No unsaved edits: the disk's text is taken. Edits: the "changed on
   disk" notice. The preview's images are read again and failed diagrams retried.

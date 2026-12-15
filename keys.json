@@ -62,7 +62,9 @@
   },
   "mod:kapten-go-to-file > Input": {
     "up": "kapten-go-to-file.up",
-    "down": "kapten-go-to-file.down"
+    "down": "kapten-go-to-file.down",
+    "ctrl-r": "kapten-go-to-file.refresh",
+    "f5": "kapten-go-to-file.refresh"
   },
   "mod:kapten-project-files": {
     "alt-shift-z": "kapten-project-files.undo",
