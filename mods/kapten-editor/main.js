@@ -40,6 +40,8 @@ import { layoutOptions, props, shared, setShared, readTextFile, writeTextFile, e
 import * as edit from "./edit.js";
 // kapten breadcrumb: the bar above the text.
 import * as crumbs from "./breadcrumb.js";
+// kapten preview-find: the find bar's match shown in the Markdown preview.
+import * as pf from "./preview-find.js";
 // kapten mermaid: diagrams in the Markdown preview.
 import * as mermaid from "./mermaid.js";
 import * as diff from "./diff.js";
@@ -463,6 +465,7 @@ export default class FileEditor extends View {
     };
     d.markdown = d.kind === "markdown";
     d.preview = Boolean(d.kind && !previews.binary(d.kind) && d.preview);
+    pf.prepare(d); // kapten preview-find: its preview's scroll handle
     // Each side has one temporary tab, used again in place.
     const previous = d.temporary && this.docs.find(file => file.temporary && file.side === side);
     // A native text change can already be visible before its change callback runs.
@@ -1190,6 +1193,7 @@ export default class FileEditor extends View {
     if (!d.of || !source.preview) this.clearMarkdown(source);
     d.state?.release();
     d.csvScroll?.release();
+    pf.release(d);
     previews.discard(d.media?.dir);
   }
 
@@ -1273,6 +1277,7 @@ export default class FileEditor extends View {
       this.at(d, f.matches[f.at]);
     }
     this.indexPreviewMatches(d);
+    if (reveal) pf.seek(d);
   }
 
   indexPreviewMatches(d) {
@@ -1292,7 +1297,7 @@ export default class FileEditor extends View {
   }
 
   // To the next match (`by` 1) or the one before (-1), from the cursor, going round. In the
-  // preview the match is lit, and the page stays where it is: it can't be scrolled to it.
+  // preview the match is lit and scrolled into sight (kapten preview-find).
   step(by, side = this.cur) {
     const f = side.find, d = this.doc(side), n = f.matches.length;
     if (!d?.state || !n) return;
@@ -1304,6 +1309,7 @@ export default class FileEditor extends View {
     f.at = at;
     this.at(d, f.matches[at]);
     this.indexPreviewMatches(d);
+    pf.seek(d);
   }
 
   // The keyboard goes to the text, with the current match selected: there it shows. From the
@@ -1312,6 +1318,8 @@ export default class FileEditor extends View {
     const f = side.find, d = this.doc(side);
     if (!d?.state) return;
     const m = f.at >= 0 ? f.matches[f.at] : null;
+    // kapten preview-find: in the Markdown preview it is shown there (Edit goes to the text).
+    if (d.preview && d.markdown) return void pf.seek(d);
     if (d.preview) return this.unpreview(d, m, cx);
     if (m) d.state.set_selected_range(m);
     d.state.focus();
@@ -1813,9 +1821,9 @@ export default class FileEditor extends View {
         .child(this.button(t, `fe-find-shut-${k}`, "×", hint("Close", "escape"), () => this.closeFind(side))))
       .when(Boolean(part), el => el.child(h_flex().id(`fe-find-line-${k}`).ml(26).pl(4).pr(4).h(22).gap(10).items_center().rounded(5).cursor_pointer().text_size(11.5)
         .hover(s => s.bg(t.hover))
-        .tooltip(`${d.preview ? "Go to this line in the text, with the keyboard there" : "Go to this line, with the keyboard in the text"} (${keyLabel("secondary-enter")})`)
+        .tooltip(`${d.preview && d.markdown ? "Show this match in the preview" : d.preview ? "Go to this line in the text, with the keyboard there" : "Go to this line, with the keyboard in the text"} (${keyLabel("secondary-enter")})`)
         .on_click((_e, cx) => { this.goTo(cx, side); cx.notify(); })
-        .child(div().flex_none().text_color(t.accent).child(`Go to line ${at.line}`))
+        .child(div().flex_none().text_color(t.accent).child(`${d.preview && d.markdown ? "Show line" : "Go to line"} ${at.line}`))
         .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_color(t.muted)
           .child(div().flex_none().child(part.before))
           .child(div().flex_none().px(1).rounded(3).bg(t.selection).text_color(t.foreground).child(part.hit))
@@ -1868,7 +1876,8 @@ export default class FileEditor extends View {
         const width = Math.floor(size.width / (settings().zoom || 1));
         if (width > 0 && width !== tab.markdownWidth) { tab.markdownWidth = width; cx.notify(); }
       })
-      .children(blocks.map((block, i) => {
+      // kapten preview-find: each block says how tall it is drawn (pf.block).
+      .children(blocks.map((block, i) => pf.block(d, tab, i, (() => {
         if (block.type === "text") return this.markdownText(t, d, tab, links, block).scrollable(false);
         // kapten mermaid: a diagram, by which one of the document it is.
         if (block.type === "mermaid") return mermaid.view(t, d, tab, block, blocks.slice(0, i).filter(b => b.type === "mermaid").length);
@@ -1884,7 +1893,7 @@ export default class FileEditor extends View {
         const width = Math.min(tab.markdownWidth || 600, natural);
         const height = width * media.displayHeight / media.displayWidth;
         return figure.child(image(media.asset).w(width).h(height)).tooltip(label);
-      }));
+      })())));
   }
 
   markdownText(t, d, tab, links, block) {
@@ -2301,8 +2310,10 @@ export default class FileEditor extends View {
         : previews.binary(d.kind) || (d.preview && d.state && d.kind !== "markdown") ? this.previewContent(t, d, empty)
         : !d.state ? empty(d.error ?? "Loading…")
         : d.preview ? div().id(`fe-view-${d.n}`).flex_1().min_h(0).overflow_y_scrollbar().px(28).py(20)
+            .when(Boolean(d.previewScroll), el => el.track_scroll(d.previewScroll))
             .on_mouse_down("left", () => this.handle.focus())
-            .child(previewLook(div().w_full()).child(this.page(t, d)))
+            .child(previewLook(div().w_full()).child(this.page(t, d)).when(Boolean(d.seek), el => el.child(pf.layer(d))))
+            .when(Boolean(d.seekMark), el => el.child(pf.marker(d)))
         : h_flex().flex_1().min_h(0).items_stretch()
             .child(v_flex().id(`fe-text-${d.n}`).flex_1().min_w(0).min_h(0).on_key_down((e, cx) => { this.typed(d, e, cx); crumbs.moved(this, d, cx); })
               .on_mouse_down("left", e => {
