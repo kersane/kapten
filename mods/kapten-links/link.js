@@ -12,6 +12,7 @@
 // shared `kapten-editor.open`, then the tab's editor pane focused, or one split in beside the pane
 // that was clicked.
 import { layout, panes, setShared, run, exec } from "herdr";
+import * as fs from "fs/promises";
 
 const EDITOR = "kapten-editor";
 const BINARY = /\.(psd|sketch|fig|zip|gz|tgz|bz2|xz|zst|7z|rar|dmg|pkg|iso|exe|dll|so|dylib|a|o|class|jar|wasm|pyc|woff2?|ttf|otf|eot|mp3|mp4|m4a|mov|avi|mkv|webm|wav|flac|ogg|sqlite3?|db)$/i;
@@ -60,6 +61,25 @@ function where(link, source, rest) {
   return `${source.cwd.replace(/\/+$/, "")}/${p.replace(/^\.\//, "")}`;
 }
 
+// Whether the path is a regular file. Here it asks the mod runtime's own `fs`: on Windows `test`
+// is Git Bash's and isn't on the app's PATH, so every local click went on to the system opener.
+// A folder is what `readdir` can list. Another machine, or a path `fs` may not read (outside the
+// home), is asked with `test -f`.
+async function isFile(path, on) {
+  if (!on) {
+    try {
+      if (!(await fs.exists(path))) return false;
+      try { await fs.readdir(path); return false; } catch { return true; }
+    } catch { /* outside what fs reads: ask the shell */ }
+  }
+  try {
+    const r = await exec("test", ["-f", path], { on, timeout: CHECK_FOR });
+    return r.code === 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleLink({ link, source }) {
   if (link.kind !== "file" || !source?.tab) return "pass";
   // Herdr's line and column when it found one (never for a `file:` URI), else the mod's own.
@@ -69,12 +89,7 @@ export async function handleLink({ link, source }) {
   if (!path || BINARY.test(path)) return "pass";
   const on = source.machine ?? null;
   // Only a regular file (not a folder, not a missing one): the editor would show an error.
-  try {
-    const r = await exec("test", ["-f", path], { on, timeout: CHECK_FOR });
-    if (r.code !== 0) return "pass";
-  } catch {
-    return "pass";
-  }
+  if (!(await isFile(path, on))) return "pass";
   const tab = source.tab, here = panes().filter((p) => p.tab === tab);
   const editor = here.find((p) => p.mod === EDITOR);
   const beside = here.find((p) => p.pane === source.pane) ?? here[0];
