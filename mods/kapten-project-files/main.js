@@ -117,9 +117,12 @@ function terminalFolder(space, tab) {
   const all = panes().filter(p => p.terminal && p.cwd), tabs = new Set((space?.tabs ?? []).map(t => t.id));
   return (all.find(p => p.tab === tab) ?? all.find(p => tabs.has(p.tab)))?.cwd ?? null;
 }
-// kapten project-files: the active space's folder, on its machine: its `folder`, or when it has
-// none (""), the folder its first terminal was in when first seen here. Kept for the space until
-// the mod reloads, so an agent or a shell moving about never moves it.
+// kapten project-files: the active space's folder, on its machine: the folder its first terminal
+// was in when first seen here (as Herdr's own mods take a space's repo), else its `folder`, which
+// is only where the space was made and can be another project (a space made while another
+// project's terminal had the focus). A terminal's folder is kept for the space until the mod
+// reloads, so an agent or a shell moving about never moves it; the `folder` fallback isn't kept,
+// so the terminal wins once it shows up.
 const pinned = new Map();
 function location() {
   const space = spaces().find(s => s.active);
@@ -127,10 +130,10 @@ function location() {
   if (!pinned.get(space.id)) {
     const tabs = (space.tabs ?? []).map(t => t.id), all = panes().filter(p => p.terminal && p.cwd && tabs.includes(p.tab));
     const first = all.sort((a, b) => tabs.indexOf(a.tab) - tabs.indexOf(b.tab))[0];
-    const cwd = space.folder || paneFolder(first) || null;
+    const cwd = paneFolder(first);
     if (cwd) pinned.set(space.id, cwd);
   }
-  return { cwd: pinned.get(space.id) ?? null, on: space.machine ?? null, space: space.id };
+  return { cwd: pinned.get(space.id) || space.folder || null, on: space.machine ?? null, space: space.id };
 }
 function followedLocation() {
   const space = spaces().find(s => s.active), f = focused();
