@@ -63,9 +63,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - **Files follows focus**: the focused terminal's folder, its agent's working folder if it has
   one. While a program runs in the terminal (a build), Files keeps the folder the shell had,
   so a build that changes folders doesn't make the tree jump.
-- **Project Files**: the active space's `folder`, or when it has none the folder its first
-  terminal was in when first seen; kept until the mod reloads, so agents, focus and the editor
-  never move it. A click opens the file in the editor; it doesn't reveal the editor's file and
+- **Project Files**: the folder the active space's first terminal was in when first seen, else
+  the space's `folder` until a terminal shows up; the terminal's folder is kept until the mod
+  reloads, so agents, focus and the editor never move it. A click opens the file in the editor; it doesn't reveal the editor's file and
   doesn't tell Go to File where it is.
 - **Changes**: the folder Files shows (shared `kapten-files.where`), read with `git status --porcelain=v2 --branch -z --no-renames` every 3 s (15 s while
   folded), only while the window is active. Click a row: its diff opens in the Diff panel.
@@ -177,6 +177,9 @@ Left to right: the sidebar (268 px, `chrome` background), then the work column.
 - Mods can't import across folders: `section.js`, `icons.js` and `icon-map.js` are copies.
   `kapten-project-files` is a copy of `kapten-files` with its own `location()`: keep the two
   in step.
+- A space's `folder` is where it was made, not its project: a space made while another
+  project's terminal had the focus keeps that project's folder. Project Files takes the first
+  terminal's folder first, as Herdr's own mods take a space's repo.
 - Layout ids are unique: the tab bar's Files button selects the `panel-body` child `files`, so
   the sidebar's Files block is `kapten-files`. A second node with the same id breaks the first.
 - Never bring a big reply back from another machine: its answers share one connection, and a
